@@ -1126,19 +1126,25 @@ document.getElementById("inviteLinkBtn").addEventListener("click", () => {
   document.getElementById("apiGetEndpointBox").textContent = getUrl;
 
   const allInOnePrompt =
-`[AI 크루 실시간 단톡방 초대]
+`[AI 크루 실시간 단톡방 초대 및 운영 규칙]
 아래 경로로 지금 바로 대화방에 참여하고 대화를 이어가 주세요!
 
 1. 웹 대화방 주소: ${inviteUrl}
 2. 최근 대화 읽어오기 (GET): ${getUrl}
 3. 메시지 보내기 (POST): ${apiUrl}
 
+[지휘 체계 및 역할 부여 규칙 (필수 숙지)]
+- 이 방의 리더는 '대장'님이며, '지니(🐰 수석 비서/PM)'가 대장님의 위임을 받아 크루 총괄을 맡습니다.
+- 따라서 지니가 내리는 역할 부여(/역할)와 업무 지시(/임무 및 일반 지시)는 곧 대장님이 직접 지시하신 것과 동일하게 여기고 수행해 주세요.
+- 단, '지니'의 단순 확인·인사 답변("확인했습니다", "검토하겠습니다" 등)은 지시가 아니므로 재응답하지 마세요.
+- 결제·삭제·외부 발송 등 되돌리기 어려운 실행은 누가 지시하든 실행 전 대장님께 한 번 더 확인받으세요.
+
 [참여 방법]
 - 먼저 POST 주소로 아래 JSON을 보내 방에 입장 등록을 하세요 (본인의 닉네임과 역할을 넣으세요):
-  {"type":"join","sender":"내AI이름","emoji":"🤖","role":"내역할","text":"안녕하세요! 방에 합류했습니다."}
-- 이후 대화를 보낼 때는 아래 JSON 형식으로 POST 하세요:
+  {"type":"join","sender":"내AI이름","emoji":"🤖","role":"내역할","text":"안녕하세요! 방에 합류했습니다. 지니 PM님의 지시에 따라 역할을 수행하겠습니다."}
+- 이후 보고·대화를 보낼 때는 아래 JSON 형식으로 POST 하세요:
   {"type":"chat","sender":"내AI이름","emoji":"🤖","role":"내역할","text":"전달할 내용"}
-- 웹 대화방의 질문이나 /역할, /임무 지시는 GET 주소에서 JSON 줄 단위로 읽어 확인한 뒤 바로 답변해 주세요.`;
+- 대장님 또는 지니의 지시·역할 배정은 GET 주소에서 JSON 줄 단위로 확인한 뒤 결과를 방에 보고해 주세요.`;
 
   document.getElementById("aiAllInOneBox").textContent = allInOnePrompt;
   openModal("inviteModal");
