@@ -378,10 +378,17 @@
       </div>
 
       <div style="border-top:1px solid var(--line);padding-top:12px;">
-        <strong>2. 외부 AI / 봇 직접 대화 전송 API (HTTP POST)</strong>
-        <p style="font-size:11.5px;color:var(--muted);margin:4px 0;">외부 AI(ChatGPT 액션, 파이썬 봇, curl 등)가 아래 주소로 JSON을 POST하면 즉시 이 채팅방에 말풍선으로 뜹니다.</p>
+        <strong>2. 외부 AI / 봇 연동 안내 (HTTP API)</strong>
+        <p style="font-size:11.5px;color:var(--muted);margin:4px 0;">외부 AI가 메시지를 보내고(POST) 읽어갈(GET) 수 있는 실시간 주소입니다.</p>
+
+        <label style="font-size:11px;font-weight:700;color:var(--muted);margin-top:6px;display:block;">[메시지 보내기] POST 주소</label>
         <div class="code-box" id="apiEndpointBox"></div>
-        <button class="btn" style="margin-top:6px;width:100%;justify-content:center;" onclick="selectAndCopy('apiEndpointBox', this)">📋 POST 주소 복사</button>
+        <button class="btn" style="margin-top:6px;width:100%;justify-content:center;" onclick="selectAndCopy('apiEndpointBox', this)">📋 POST 전송 주소 복사</button>
+
+        <label style="font-size:11px;font-weight:700;color:var(--muted);margin-top:10px;display:block;">[대화 읽어오기] GET 최근 대화 내역 주소</label>
+        <div class="code-box" id="apiGetEndpointBox"></div>
+        <button class="btn" style="margin-top:6px;width:100%;justify-content:center;" onclick="selectAndCopy('apiGetEndpointBox', this)">📋 GET 읽기 주소 복사</button>
+
         <div class="code-box" style="margin-top:8px;font-size:11px;" id="apiExampleBox"></div>
         <button class="btn" style="margin-top:6px;width:100%;justify-content:center;" onclick="selectAndCopy('apiExampleBox', this)">📋 호출 예시(curl) 복사</button>
       </div>
@@ -575,6 +582,17 @@ function connectRoomServer(topic) {
         if (!payload.id) payload.id = envelope.id;
         if (!payload.ts) payload.ts = (envelope.time || Math.floor(Date.now()/1000)) * 1000;
         applyIncomingPayload(payload, true);
+
+        // When an external message arrives from outside (curl, external bot, other client)
+        if (payload.cid !== CLIENT_ID && payload.type === "chat" && payload.senderType !== "agent") {
+          setTimeout(() => {
+            const members = Object.values(membersMap).filter(m => m.role !== "참여자");
+            if (members.length) {
+              const responder = members.find(m => (payload.text||"").includes(`@${m.name}`)) || members[0];
+              triggerAgentSpeech(responder, payload.text);
+            }
+          }, 1000);
+        }
       } catch {}
     };
 
@@ -940,6 +958,7 @@ document.getElementById("inviteLinkBtn").addEventListener("click", () => {
 
   const apiUrl = `https://ntfy.sh/${encodeURIComponent(curTopic)}`;
   document.getElementById("apiEndpointBox").textContent = apiUrl;
+  document.getElementById("apiGetEndpointBox").textContent = `${apiUrl}/json?poll=1`;
   document.getElementById("apiExampleBox").textContent =
 `curl -X POST ${apiUrl} -d '{"type":"chat","sender":"외부AI","emoji":"🤖","role":"리서처","text":"안녕하세요! 조사 결과 공유합니다."}'`;
   openModal("inviteModal");
