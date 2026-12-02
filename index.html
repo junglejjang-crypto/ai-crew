@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>🤖 AI 크루 단체 채팅방 (AI Crew Hub)</title>
+<title>🤖 AI 크루 실시간 서버 단톡방</title>
 <style>
   :root {
     --bg: #f4f6f9;
@@ -15,12 +15,7 @@
     --accent-soft: #e8f3ff;
     --green: #00b47d;
     --green-soft: #e6f9f3;
-    --purple: #7c3aed;
-    --purple-soft: #f3e8ff;
-    --orange: #f59e0b;
-    --orange-soft: #fef3c7;
     --red: #f04452;
-    --shadow: 0 4px 16px rgba(0,0,0,0.06);
   }
   @media (prefers-color-scheme: dark) {
     :root {
@@ -33,12 +28,7 @@
       --accent-soft: rgba(69,147,252,0.16);
       --green: #10b981;
       --green-soft: rgba(16,185,129,0.16);
-      --purple: #a78bfa;
-      --purple-soft: rgba(167,139,250,0.16);
-      --orange: #fbbf24;
-      --orange-soft: rgba(251,191,36,0.16);
       --red: #f87171;
-      --shadow: 0 4px 18px rgba(0,0,0,0.32);
     }
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -52,14 +42,9 @@
     flex-direction: column;
     overflow: hidden;
   }
-  .app-wrap {
-    display: flex;
-    flex: 1;
-    overflow: hidden;
-    position: relative;
-  }
+  .app-wrap { display: flex; flex: 1; overflow: hidden; position: relative; }
   .sidebar {
-    width: 320px;
+    width: 310px;
     background: var(--card);
     border-right: 1px solid var(--line);
     display: flex;
@@ -70,422 +55,205 @@
   }
   @media (max-width: 840px) {
     .sidebar {
-      position: absolute;
-      top: 0; bottom: 0; left: 0;
-      width: 290px;
+      position: absolute; top: 0; bottom: 0; left: 0; width: 290px;
       transform: translateX(-100%);
       box-shadow: 4px 0 20px rgba(0,0,0,0.15);
     }
     .sidebar.open { transform: translateX(0); }
   }
   .sidebar-overlay {
-    display: none;
-    position: absolute;
-    inset: 0;
-    background: rgba(0,0,0,0.4);
-    z-index: 25;
+    display: none; position: absolute; inset: 0;
+    background: rgba(0,0,0,0.4); z-index: 25;
   }
   .sidebar-overlay.show { display: block; }
 
   .side-head {
-    padding: 14px 16px;
-    border-bottom: 1px solid var(--line);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
+    padding: 14px 16px; border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: space-between;
   }
   .side-head h2 { font-size: 16px; font-weight: 800; }
   .btn-icon {
-    border: none;
-    background: transparent;
-    color: var(--muted);
-    font-size: 18px;
-    cursor: pointer;
-    padding: 4px;
-    border-radius: 8px;
+    border: none; background: transparent; color: var(--muted);
+    font-size: 18px; cursor: pointer; padding: 4px; border-radius: 8px;
   }
   .btn-icon:hover { color: var(--text); background: var(--bg); }
 
   .user-profile-bar {
-    padding: 10px 14px;
-    background: var(--bg);
-    border-bottom: 1px solid var(--line);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    font-size: 13px;
+    padding: 10px 14px; background: var(--bg); border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: space-between; font-size: 13px;
   }
-  .user-badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-weight: 700;
+  .user-badge { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; }
+  .conn-pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px;
+    background: var(--green-soft); color: var(--green);
   }
+  .conn-pill.offline { background: rgba(240,68,82,0.12); color: var(--red); }
 
   .side-nav {
-    display: flex;
-    padding: 8px 12px;
-    gap: 6px;
-    border-bottom: 1px solid var(--line);
-    background: var(--card);
+    display: flex; padding: 8px 12px; gap: 6px;
+    border-bottom: 1px solid var(--line); background: var(--card);
   }
   .side-tab-btn {
-    flex: 1;
-    border: none;
-    background: transparent;
-    font-family: inherit;
-    font-size: 13px;
-    font-weight: 700;
-    color: var(--muted);
-    padding: 8px;
-    border-radius: 8px;
-    cursor: pointer;
+    flex: 1; border: none; background: transparent; font-family: inherit;
+    font-size: 13px; font-weight: 700; color: var(--muted);
+    padding: 8px; border-radius: 8px; cursor: pointer;
   }
-  .side-tab-btn.active {
-    background: var(--bg);
-    color: var(--accent);
-  }
-  .side-content {
-    flex: 1;
-    overflow-y: auto;
-    padding: 12px;
-  }
+  .side-tab-btn.active { background: var(--bg); color: var(--accent); }
+  .side-content { flex: 1; overflow-y: auto; padding: 12px; }
 
-  /* Room item */
   .room-item {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    padding: 11px 12px;
-    border-radius: 12px;
-    cursor: pointer;
-    margin-bottom: 6px;
-    border: 1px solid transparent;
-    transition: all 0.15s;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 11px 12px; border-radius: 12px; cursor: pointer; margin-bottom: 6px;
+    border: 1px solid transparent; transition: all 0.15s;
   }
   .room-item:hover { background: var(--bg); }
-  .room-item.active {
-    background: var(--accent-soft);
-    border-color: var(--accent);
-  }
+  .room-item.active { background: var(--accent-soft); border-color: var(--accent); }
   .room-info { flex: 1; min-width: 0; }
   .room-title { font-size: 13.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .room-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
 
-  /* Member item in list */
   .member-card {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 10px 12px;
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    margin-bottom: 8px;
-    background: var(--card);
+    display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+    border: 1px solid var(--line); border-radius: 12px; margin-bottom: 8px; background: var(--card);
   }
   .member-avatar {
-    width: 38px;
-    height: 38px;
-    border-radius: 12px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 20px;
-    background: var(--bg);
-    flex-shrink: 0;
+    width: 38px; height: 38px; border-radius: 12px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 20px; background: var(--bg); flex-shrink: 0;
   }
   .member-meta { flex: 1; min-width: 0; }
   .member-name { font-size: 13px; font-weight: 700; display: flex; align-items: center; gap: 6px; }
   .member-role { font-size: 11.5px; color: var(--accent); font-weight: 700; margin-top: 2px; }
   .member-duty { font-size: 11px; color: var(--muted); }
 
-  /* Main Chat Area */
-  .chat-area {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    background: var(--bg);
-    overflow: hidden;
-  }
+  .chat-area { flex: 1; display: flex; flex-direction: column; background: var(--bg); overflow: hidden; }
   .chat-header {
-    background: var(--card);
-    border-bottom: 1px solid var(--line);
-    padding: 12px 16px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    flex-shrink: 0;
+    background: var(--card); border-bottom: 1px solid var(--line);
+    padding: 12px 16px; display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; flex-shrink: 0;
   }
   .chat-title-box { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .chat-title-text h2 { font-size: 15px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .chat-title-text p { font-size: 11.5px; color: var(--muted); }
+  .chat-title-text p { font-size: 11.5px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
   .chat-actions { display: flex; gap: 6px; }
 
   .btn {
-    border: 1px solid var(--line);
-    background: var(--card);
-    color: var(--text);
-    font-family: inherit;
-    font-size: 12.5px;
-    font-weight: 700;
-    padding: 7px 11px;
-    border-radius: 9px;
-    cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    white-space: nowrap;
+    border: 1px solid var(--line); background: var(--card); color: var(--text);
+    font-family: inherit; font-size: 12.5px; font-weight: 700;
+    padding: 7px 11px; border-radius: 9px; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;
   }
-  .btn-primary {
-    background: var(--accent);
-    color: #fff;
-    border-color: var(--accent);
-  }
-  .btn-green {
-    background: var(--green);
-    color: #fff;
-    border-color: var(--green);
-  }
+  .btn-primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .btn-green { background: var(--green); color: #fff; border-color: var(--green); }
 
-  /* Roles Bar (Top of Chat) */
   .roles-bar {
-    background: var(--card);
-    border-bottom: 1px solid var(--line);
-    padding: 8px 14px;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    overflow-x: auto;
-    flex-shrink: 0;
+    background: var(--card); border-bottom: 1px solid var(--line);
+    padding: 8px 14px; display: flex; align-items: center; gap: 8px;
+    overflow-x: auto; flex-shrink: 0;
   }
   .role-tag-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 4px 9px;
-    border-radius: 8px;
-    background: var(--bg);
-    border: 1px solid var(--line);
-    font-size: 11.5px;
-    font-weight: 700;
-    cursor: pointer;
-    white-space: nowrap;
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 4px 9px; border-radius: 8px; background: var(--bg);
+    border: 1px solid var(--line); font-size: 11.5px; font-weight: 700;
+    cursor: pointer; white-space: nowrap;
   }
   .role-tag-chip:hover { border-color: var(--accent); color: var(--accent); }
 
-  /* Message Stream */
   .msg-stream {
-    flex: 1;
-    overflow-y: auto;
-    padding: 16px;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
+    flex: 1; overflow-y: auto; padding: 16px;
+    display: flex; flex-direction: column; gap: 12px;
   }
-  .msg-row {
-    display: flex;
-    gap: 10px;
-    max-width: 88%;
-  }
-  .msg-row.me {
-    align-self: flex-end;
-    flex-direction: row-reverse;
-  }
-  .msg-row.system {
-    align-self: center;
-    max-width: 95%;
-  }
+  .msg-row { display: flex; gap: 10px; max-width: 88%; }
+  .msg-row.me { align-self: flex-end; flex-direction: row-reverse; }
+  .msg-row.system { align-self: center; max-width: 95%; }
   .msg-avatar {
-    width: 36px;
-    height: 36px;
-    border-radius: 12px;
-    background: var(--card);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 20px;
-    flex-shrink: 0;
-    box-shadow: 0 1px 4px rgba(0,0,0,0.06);
+    width: 36px; height: 36px; border-radius: 12px; background: var(--card);
+    display: flex; align-items: center; justify-content: center; font-size: 20px;
+    flex-shrink: 0; box-shadow: 0 1px 4px rgba(0,0,0,0.06);
   }
   .msg-body { display: flex; flex-direction: column; }
   .msg-row.me .msg-body { align-items: flex-end; }
-  .msg-head {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    margin-bottom: 4px;
-    font-size: 12px;
-  }
+  .msg-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; font-size: 12px; }
   .msg-name { font-weight: 700; }
-  .msg-role-tag {
-    font-size: 10.5px;
-    font-weight: 700;
-    padding: 1px 6px;
-    border-radius: 999px;
-  }
+  .msg-role-tag { font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 999px; }
   .msg-time { color: var(--muted); font-size: 10.5px; }
   .msg-bubble {
-    padding: 10px 14px;
-    border-radius: 14px;
-    font-size: 13.5px;
-    line-height: 1.55;
-    background: var(--card);
-    border: 1px solid var(--line);
-    word-break: break-word;
-    box-shadow: 0 1px 3px rgba(0,0,0,0.02);
+    padding: 10px 14px; border-radius: 14px; font-size: 13.5px; line-height: 1.55;
+    background: var(--card); border: 1px solid var(--line); word-break: break-word;
+    white-space: pre-wrap;
   }
-  .msg-row.me .msg-bubble {
-    background: var(--accent);
-    color: #fff;
-    border-color: var(--accent);
-  }
+  .msg-row.me .msg-bubble { background: var(--accent); color: #fff; border-color: var(--accent); }
   .msg-row.system .msg-bubble {
-    background: var(--bg);
-    border: 1px dashed var(--accent);
-    color: var(--text);
-    font-size: 12.5px;
-    padding: 7px 14px;
-    border-radius: 20px;
-    text-align: center;
+    background: var(--bg); border: 1px dashed var(--accent); color: var(--text);
+    font-size: 12.5px; padding: 7px 14px; border-radius: 16px; text-align: center;
   }
   .msg-action-badge {
-    display: inline-block;
-    margin-top: 6px;
-    font-size: 11px;
-    font-weight: 700;
-    padding: 3px 8px;
-    border-radius: 6px;
-    background: var(--bg);
+    display: inline-block; margin-top: 6px; font-size: 11px; font-weight: 700;
+    padding: 3px 8px; border-radius: 6px; background: var(--bg); color: var(--text);
   }
 
-  /* Quick Command & Controller Bar */
   .quick-cmd-bar {
-    background: var(--card);
-    border-top: 1px solid var(--line);
-    padding: 7px 12px;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    overflow-x: auto;
-    flex-shrink: 0;
+    background: var(--card); border-top: 1px solid var(--line);
+    padding: 7px 12px; display: flex; align-items: center; gap: 6px;
+    overflow-x: auto; flex-shrink: 0;
   }
   .cmd-chip {
-    padding: 5px 10px;
-    border-radius: 8px;
-    background: var(--bg);
-    border: 1px solid var(--line);
-    font-size: 11.5px;
-    font-weight: 700;
-    cursor: pointer;
-    white-space: nowrap;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
+    padding: 5px 10px; border-radius: 8px; background: var(--bg);
+    border: 1px solid var(--line); font-size: 11.5px; font-weight: 700;
+    cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px;
   }
-  .cmd-chip:hover {
-    border-color: var(--accent);
-    color: var(--accent);
-  }
+  .cmd-chip:hover { border-color: var(--accent); color: var(--accent); }
 
-  /* Input Box */
   .chat-input-area {
-    background: var(--card);
-    border-top: 1px solid var(--line);
+    background: var(--card); border-top: 1px solid var(--line);
     padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
-    display: flex;
-    gap: 8px;
-    align-items: flex-end;
-    flex-shrink: 0;
+    display: flex; gap: 8px; align-items: flex-end; flex-shrink: 0;
   }
   .chat-textarea {
-    flex: 1;
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    padding: 10px 12px;
-    font-family: inherit;
-    font-size: 13.5px;
-    background: var(--bg);
-    color: var(--text);
-    resize: none;
-    max-height: 90px;
-    outline: none;
+    flex: 1; border: 1px solid var(--line); border-radius: 12px;
+    padding: 10px 12px; font-family: inherit; font-size: 13.5px;
+    background: var(--bg); color: var(--text); resize: none; max-height: 90px; outline: none;
   }
   .chat-textarea:focus { border-color: var(--accent); }
   .btn-send {
-    background: var(--accent);
-    color: #fff;
-    border: none;
-    border-radius: 12px;
-    padding: 10px 14px;
-    font-weight: 800;
-    font-size: 14px;
-    cursor: pointer;
-    height: 42px;
+    background: var(--accent); color: #fff; border: none; border-radius: 12px;
+    padding: 10px 14px; font-weight: 800; font-size: 14px; cursor: pointer; height: 42px;
   }
 
-  /* Modals */
   .modal-overlay {
-    display: none;
-    position: fixed;
-    inset: 0;
-    background: rgba(0,0,0,0.5);
-    z-index: 50;
-    align-items: center;
-    justify-content: center;
-    padding: 16px;
+    display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5);
+    z-index: 50; align-items: center; justify-content: center; padding: 16px;
   }
   .modal-overlay.open { display: flex; }
   .modal-card {
-    background: var(--card);
-    width: 100%;
-    max-width: 480px;
-    max-height: 90vh;
-    border-radius: 18px;
-    border: 1px solid var(--line);
-    display: flex;
-    flex-direction: column;
-    box-shadow: 0 10px 30px rgba(0,0,0,0.2);
-    overflow: hidden;
+    background: var(--card); width: 100%; max-width: 480px; max-height: 90vh;
+    border-radius: 18px; border: 1px solid var(--line);
+    display: flex; flex-direction: column; box-shadow: 0 10px 30px rgba(0,0,0,0.2); overflow: hidden;
   }
   .modal-head {
-    padding: 14px 18px;
-    border-bottom: 1px solid var(--line);
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
+    padding: 14px 18px; border-bottom: 1px solid var(--line);
+    display: flex; justify-content: space-between; align-items: center;
   }
   .modal-head h3 { font-size: 16px; font-weight: 800; }
   .modal-body {
-    padding: 16px 18px;
-    overflow-y: auto;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
+    padding: 16px 18px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px;
   }
   .form-group { display: flex; flex-direction: column; gap: 4px; }
   .form-group label { font-size: 12px; font-weight: 700; color: var(--muted); }
   .form-input {
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    padding: 9px 12px;
-    background: var(--bg);
-    color: var(--text);
-    font-family: inherit;
-    font-size: 13px;
+    border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px;
+    background: var(--bg); color: var(--text); font-family: inherit; font-size: 13px;
+  }
+  .code-box {
+    background: var(--bg); border: 1px solid var(--line); border-radius: 10px;
+    padding: 10px 12px; font-family: "JetBrains Mono", monospace; font-size: 11.5px;
+    word-break: break-all; user-select: all; line-height: 1.5;
   }
   .report-box {
-    background: var(--bg);
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    padding: 14px;
-    font-size: 13px;
-    white-space: pre-wrap;
-    line-height: 1.6;
-    max-height: 360px;
-    overflow-y: auto;
-    user-select: all;
+    background: var(--bg); border: 1px solid var(--line); border-radius: 12px;
+    padding: 14px; font-size: 13px; white-space: pre-wrap; line-height: 1.6;
+    max-height: 360px; overflow-y: auto; user-select: all;
   }
   .hidden { display: none !important; }
 </style>
@@ -495,43 +263,40 @@
 <div class="app-wrap">
   <div class="sidebar-overlay" id="sideOverlay"></div>
 
-  <!-- SIDEBAR: ROOMS & MEMBERS -->
+  <!-- SIDEBAR -->
   <aside class="sidebar" id="sidebar">
     <div class="side-head">
-      <h2>🤖 AI 크루 센터</h2>
+      <h2>🤖 AI 크루 서버 허브</h2>
       <button class="btn-icon" id="closeSideBtn">✕</button>
     </div>
 
-    <!-- User Profile Bar -->
     <div class="user-profile-bar">
       <div class="user-badge">
         <span id="myAvatar">👑</span>
-        <span id="myName">봉자 님</span>
+        <span id="myName">참여자</span>
       </div>
-      <button class="btn" style="padding:4px 8px;font-size:11px;" id="changeProfileBtn">닉네임 변경</button>
+      <button class="btn" style="padding:4px 8px;font-size:11px;" id="changeProfileBtn">닉네임 설정</button>
     </div>
 
     <div class="side-nav">
-      <button class="side-tab-btn active" data-side="rooms">💬 회의방 (<span id="roomCount">0</span>)</button>
+      <button class="side-tab-btn active" data-side="rooms">💬 채팅방 (<span id="roomCount">0</span>)</button>
       <button class="side-tab-btn" data-side="members">👥 참여자·역할 (<span id="memberCount">0</span>)</button>
     </div>
 
-    <!-- ROOMS LIST -->
     <div class="side-content" id="sideRooms">
       <button class="btn btn-primary" style="width:100%;margin-bottom:10px;justify-content:center;" id="openNewRoomBtn">
-        ➕ 새 회의방 개설
+        ➕ 새 서버 대화방 만들기
       </button>
       <div id="roomList"></div>
     </div>
 
-    <!-- MEMBERS & ROLES LIST -->
     <div class="side-content hidden" id="sideMembers">
       <div style="font-size:11.5px;color:var(--muted);margin-bottom:8px;">
-        💡 채팅창에 <strong>/역할 @닉네임 [역할명]</strong>을 입력하면 즉시 주 업무가 변경됩니다.
+        💡 <strong>/역할 @닉네임 역할명</strong>을 입력하면 모든 접속자에게 실시간으로 주 업무가 공유됩니다.
       </div>
       <div id="memberList"></div>
       <button class="btn btn-primary" style="width:100%;margin-top:10px;justify-content:center;" id="openAddAiBtn">
-        ✨ 새 AI 에이전트 초대
+        ✨ AI 에이전트 등록
       </button>
     </div>
   </aside>
@@ -542,57 +307,83 @@
       <div class="chat-title-box">
         <button class="btn-icon" id="openSideBtn">☰</button>
         <div class="chat-title-text">
-          <h2 id="curRoomTitle">회의방</h2>
-          <p id="curRoomMeta">참여자 로딩 중...</p>
+          <h2 id="curRoomTitle">AI 크루 채팅방</h2>
+          <p>
+            <span class="conn-pill" id="connStatus">🟢 실시간 서버 연결 중</span>
+            <span id="curRoomTopicTag"></span>
+          </p>
         </div>
       </div>
       <div class="chat-actions">
-        <button class="btn" id="summaryBtn">📋 회의록 요약</button>
-        <button class="btn btn-green" id="autoDiscussBtn">⚡ 자동 토론 (3턴)</button>
+        <button class="btn btn-primary" id="inviteLinkBtn">🔗 초대 링크·API</button>
+        <button class="btn" id="summaryBtn">📋 회의록</button>
       </div>
     </header>
 
-    <!-- Top Roles Status Bar -->
     <div class="roles-bar" id="rolesBar"></div>
 
-    <!-- Quick Commands Bar -->
     <div class="quick-cmd-bar">
-      <span style="font-size:11px;font-weight:700;color:var(--muted);white-space:nowrap;">명령어 도구:</span>
+      <span style="font-size:11px;font-weight:700;color:var(--muted);white-space:nowrap;">명령어:</span>
       <button class="cmd-chip" onclick="insertCommand('/역할 @')">🏷️ /역할 부여</button>
       <button class="cmd-chip" onclick="insertCommand('/임무 @')">📌 /임무 지시</button>
-      <button class="cmd-chip" onclick="insertCommand('/명령어')">❓ /명령어 도움말</button>
+      <button class="cmd-chip" onclick="insertCommand('/명령어')">❓ /명령어</button>
       <button class="cmd-chip" id="nextTurnBtn" style="background:var(--accent-soft);color:var(--accent);">🤖 다음 AI 발언</button>
+      <button class="cmd-chip" id="autoDiscussBtn" style="background:var(--green-soft);color:var(--green);">⚡ 자동 토론(3턴)</button>
     </div>
 
-    <!-- Messages -->
     <div class="msg-stream" id="msgStream"></div>
 
-    <!-- Input Box -->
     <div class="chat-input-area">
-      <textarea id="userMsgInput" class="chat-textarea" rows="1" placeholder="메시지 또는 명령어 입력 (예: /역할 @스카우트 데이터분석관)"></textarea>
+      <textarea id="userMsgInput" class="chat-textarea" rows="1" placeholder="메시지 또는 명령어 입력 (예: /역할 @스카우트 시장조사관)"></textarea>
       <button class="btn-send" id="sendBtn">전송</button>
     </div>
   </main>
 </div>
 
-<!-- MODAL: CHANGE NICKNAME -->
+<!-- MODAL: NICKNAME SETUP (ON ENTRY / PROFILE CHANGE) -->
 <div class="modal-overlay" id="profileModal">
   <div class="modal-card" style="max-width:380px;">
     <div class="modal-head">
-      <h3>👑 내 프로필 / 닉네임 설정</h3>
+      <h3>👋 대화방 입장 · 닉네임 설정</h3>
       <button class="btn-icon" onclick="closeModal('profileModal')">✕</button>
     </div>
     <form id="profileForm" class="modal-body">
+      <p style="font-size:12.5px;color:var(--muted);">이 방에서 사용할 닉네임과 아이콘을 입력해 주세요. (다른 참여자·AI에게 이 이름으로 표시됩니다)</p>
       <div class="form-group">
-        <label>아바타 아이콘</label>
+        <label>아이콘</label>
         <input type="text" id="profileEmoji" class="form-input" value="👑" maxlength="2" required style="font-size:20px;text-align:center;">
       </div>
       <div class="form-group">
-        <label>채팅방 표시 닉네임</label>
-        <input type="text" id="profileName" class="form-input" placeholder="예: 봉자 님, 총괄기획자" required>
+        <label>닉네임</label>
+        <input type="text" id="profileName" class="form-input" placeholder="예: 리더, 기획자, 빅맘" required>
       </div>
-      <button type="submit" class="btn btn-primary" style="margin-top:8px;">저장 및 적용</button>
+      <button type="submit" class="btn btn-primary" style="margin-top:8px;">이 닉네임으로 입장하기</button>
     </form>
+  </div>
+</div>
+
+<!-- MODAL: INVITE LINK & EXTERNAL AI API -->
+<div class="modal-overlay" id="inviteModal">
+  <div class="modal-card" style="max-width:500px;">
+    <div class="modal-head">
+      <h3>🔗 초대 링크 및 외부 AI 연동</h3>
+      <button class="btn-icon" onclick="closeModal('inviteModal')">✕</button>
+    </div>
+    <div class="modal-body" style="font-size:13px;line-height:1.55;">
+      <div>
+        <strong>1. 웹 단톡방 초대 링크 (다른 기기·친구 공유용)</strong>
+        <p style="font-size:11.5px;color:var(--muted);margin:4px 0;">이 링크를 보내면 상대방이 닉네임을 정해 바로 이 방으로 실시간 접속합니다.</p>
+        <div class="code-box" id="inviteUrlBox"></div>
+        <button class="btn btn-primary" style="margin-top:6px;width:100%;justify-content:center;" onclick="selectAndCopy('inviteUrlBox', this)">🔗 초대 링크 선택·복사</button>
+      </div>
+
+      <div style="border-top:1px solid var(--line);padding-top:12px;">
+        <strong>2. 외부 AI / 봇 직접 대화 전송 API (HTTP POST)</strong>
+        <p style="font-size:11.5px;color:var(--muted);margin:4px 0;">외부 AI(ChatGPT 액션, 파이썬 봇, curl 등)가 아래 주소로 JSON을 POST하면 즉시 이 채팅방에 말풍선으로 뜹니다.</p>
+        <div class="code-box" id="apiEndpointBox"></div>
+        <div class="code-box" style="margin-top:6px;font-size:11px;" id="apiExampleBox"></div>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -600,15 +391,15 @@
 <div class="modal-overlay" id="newRoomModal">
   <div class="modal-card">
     <div class="modal-head">
-      <h3>💬 새 회의방 개설</h3>
+      <h3>💬 새 서버 대화방 만들기</h3>
       <button class="btn-icon" onclick="closeModal('newRoomModal')">✕</button>
     </div>
     <form id="newRoomForm" class="modal-body">
       <div class="form-group">
-        <label>회의 주제 / 목표</label>
-        <input type="text" id="roomTopic" class="form-input" placeholder="예: 2026 AI 단체채팅 서비스 출시 전략" required>
+        <label>대화방 제목 / 주제</label>
+        <input type="text" id="roomTitleInput" class="form-input" placeholder="예: 2026 신규 프로젝트 기획방" required>
       </div>
-      <button type="submit" class="btn btn-primary" style="margin-top:8px;padding:12px;">회의방 개설</button>
+      <button type="submit" class="btn btn-primary" style="margin-top:8px;padding:12px;">방 생성 및 초대 링크 발급</button>
     </form>
   </div>
 </div>
@@ -617,31 +408,29 @@
 <div class="modal-overlay" id="roleModal">
   <div class="modal-card" style="max-width:380px;">
     <div class="modal-head">
-      <h3>🏷️ AI 에이전트 역할 변경</h3>
+      <h3>🏷️ 역할 및 주 업무 지정</h3>
       <button class="btn-icon" onclick="closeModal('roleModal')">✕</button>
     </div>
     <form id="roleForm" class="modal-body">
       <input type="hidden" id="targetMemberName">
       <div class="form-group">
-        <label>대상 AI</label>
+        <label>대상 닉네임</label>
         <div id="targetMemberDisplay" style="font-weight:700;font-size:14px;"></div>
       </div>
       <div class="form-group">
-        <label>새로 부여할 주 업무 / 역할명</label>
+        <label>주 업무 / 역할명</label>
         <input type="text" id="targetMemberRole" class="form-input" placeholder="예: 시장 조사 & 리스크 분석관" required>
       </div>
-      <div class="form-group">
-        <label>세부 임무 설명 (선택)</label>
-        <input type="text" id="targetMemberDuty" class="form-input" placeholder="예: 최신 트렌드 데이터 분석 및 경쟁사 비교">
-      </div>
-      <button type="submit" class="btn btn-primary" style="margin-top:8px;">역할 부여하기</button>
+      <button type="submit" class="btn btn-primary" style="margin-top:8px;">전체 방에 역할 공지 및 적용</button>
     </form>
   </div>
 </div>
+
+<!-- MODAL: ADD CUSTOM AI -->
 <div class="modal-overlay" id="newAiModal">
   <div class="modal-card">
     <div class="modal-head">
-      <h3>✨ 새 AI 에이전트 초대</h3>
+      <h3>✨ 새 AI 에이전트 등록</h3>
       <button class="btn-icon" onclick="closeModal('newAiModal')">✕</button>
     </div>
     <form id="newAiForm" class="modal-body">
@@ -652,237 +441,243 @@
         </div>
         <div class="form-group" style="flex:1;">
           <label>AI 닉네임</label>
-          <input type="text" id="aiName" class="form-input" placeholder="예: 클로드, 챗GPT, 서기봇" required>
+          <input type="text" id="aiName" class="form-input" placeholder="예: 클로드, 챗GPT" required>
         </div>
       </div>
       <div class="form-group">
-        <label>배정할 역할 / 주 업무</label>
-        <input type="text" id="aiRole" class="form-input" placeholder="예: 시장 조사 & 경쟁사 분석관" required>
+        <label>주 업무 / 역할</label>
+        <input type="text" id="aiRole" class="form-input" placeholder="예: 경쟁사 분석관" required>
       </div>
-      <div class="form-group">
-        <label>전문 성향 및 발언 스타일</label>
-        <textarea id="aiDuty" class="form-input" rows="2" placeholder="예: 데이터와 최신 사례 위주로 정확하고 간결하게 피드백함"></textarea>
-      </div>
-      <button type="submit" class="btn btn-primary" style="margin-top:8px;padding:12px;">에이전트 추가</button>
+      <button type="submit" class="btn btn-primary" style="margin-top:8px;padding:12px;">등록하기</button>
     </form>
   </div>
 </div>
 
-<!-- MODAL: REPORT / SUMMARY -->
+<!-- MODAL: SUMMARY -->
 <div class="modal-overlay" id="reportModal">
   <div class="modal-card" style="max-width:540px;">
     <div class="modal-head">
-      <h3>📋 AI 크루 회의록 & 액션 플랜</h3>
+      <h3>📋 실시간 AI 크루 회의록</h3>
       <button class="btn-icon" onclick="closeModal('reportModal')">✕</button>
     </div>
     <div class="modal-body">
       <div class="report-box" id="reportContent"></div>
-      <div style="display:flex;gap:8px;margin-top:6px;">
-        <button class="btn btn-primary" style="flex:1;" id="copyReportBtn">📄 회의록 선택·복사</button>
-        <button class="btn" onclick="closeModal('reportModal')">닫기</button>
-      </div>
+      <button class="btn btn-primary" onclick="selectAndCopy('reportContent', this)">📄 회의록 선택·복사</button>
     </div>
   </div>
 </div>
 
 <script>
-// Default AI Agent Roster
 const DEFAULT_AGENTS = [
-  { id: "jinny", name: "지니", emoji: "🐰", role: "수석 비서", duty: "회의 진행 조율, 일정 및 실행 관리, 최종 요약", color: "#3182f6" },
-  { id: "alpha", name: "알파", emoji: "🧭", role: "전략 기획관", duty: "핵심 목표 수립, 로드맵 작성, 우선순위 배정", color: "#7c3aed" },
-  { id: "scout", name: "스카우트", emoji: "🔍", role: "데이터 분석관", duty: "시장 데이터 조사, 벤치마킹, 수치 근거 제시", color: "#00b47d" },
-  { id: "spark", name: "스파크", emoji: "💡", role: "아이디어 뱅크", duty: "창의적 발상, 차별화 전략, 사용자 경험 설계", color: "#f59e0b" },
-  { id: "justice", name: "저스티스", emoji: "⚖️", role: "리스크 검증관", duty: "실현 가능성 검토, 안전장치 마련, 리소스 한계 지적", color: "#f04452" }
+  { name: "지니", emoji: "🐰", role: "수석 비서", duty: "회의 진행, 일정 관리 및 종합 요약" },
+  { name: "알파", emoji: "🧭", role: "전략 기획관", duty: "단계별 로드맵 및 우선순위 기획" },
+  { name: "스카우트", emoji: "🔍", role: "데이터 분석관", duty: "시장 데이터 탐색 및 근거 제시" },
+  { name: "스파크", emoji: "💡", role: "아이디어 뱅크", duty: "차별화 발상 및 크리에이티브 제안" }
 ];
 
+// Client Identity
+const CLIENT_ID = localStorage.getItem("aicrew_cid") || ("u_" + Math.random().toString(36).slice(2, 10));
+localStorage.setItem("aicrew_cid", CLIENT_ID);
+
 let myProfile = {
-  name: localStorage.getItem("aicrew_my_name") || "봉자 님",
+  name: localStorage.getItem("aicrew_my_name") || "",
   emoji: localStorage.getItem("aicrew_my_emoji") || "👑"
 };
 
-let rooms = [];
-let curRoomId = "";
+// Parse ?room=... from URL
+const urlParams = new URLSearchParams(window.location.search);
+const urlRoomTopic = urlParams.get("room");
 
-// Web Broadcast Sync (Multi-tab & Local sync)
-let syncChannel = null;
-try {
-  syncChannel = new BroadcastChannel("aicrew_sync_channel");
-  syncChannel.onmessage = e => {
-    if (e.data && e.data.type === "NEW_MESSAGE") {
-      loadData();
-      renderMessages();
+let rooms = JSON.parse(localStorage.getItem("aicrew_srv_rooms") || "null");
+if (!rooms || !rooms.length) {
+  rooms = [
+    { topic: "aicrew-jj-room-main", title: "🚀 AI 크루 실시간 공용 회의방" },
+    { topic: "aicrew-jj-room-idea", title: "💡 자유 아이디어 & 기획방" }
+  ];
+}
+if (urlRoomTopic && !rooms.some(r => r.topic === urlRoomTopic)) {
+  rooms.unshift({ topic: urlRoomTopic, title: `💬 초대받은 방 (${urlRoomTopic.slice(-6)})` });
+}
+localStorage.setItem("aicrew_srv_rooms", JSON.stringify(rooms));
+
+let curTopic = urlRoomTopic || rooms[0].topic;
+let messagesMap = {}; // deduplicate by msg id
+let membersMap = {};  // name -> { name, emoji, role, duty }
+let eventSource = null;
+
+// Initialize Default Agents in Members Map
+function resetMembersForRoom() {
+  const saved = localStorage.getItem("aicrew_srv_members_" + curTopic);
+  if (saved) {
+    membersMap = JSON.parse(saved);
+  } else {
+    membersMap = {};
+    DEFAULT_AGENTS.forEach(a => { membersMap[a.name] = { ...a }; });
+  }
+}
+
+function saveMembers() {
+  localStorage.setItem("aicrew_srv_members_" + curTopic, JSON.stringify(membersMap));
+}
+
+// Connect to Real-time Server (ntfy.sh SSE)
+function connectRoomServer(topic) {
+  if (eventSource) {
+    eventSource.close();
+    eventSource = null;
+  }
+  messagesMap = {};
+  resetMembersForRoom();
+  renderRolesBar();
+  renderMemberList();
+  renderMessages();
+
+  const statusEl = document.getElementById("connStatus");
+  statusEl.textContent = "🟡 서버 연결 중...";
+  statusEl.classList.remove("offline");
+
+  try {
+    // Load local cached messages first for instant paint
+    const cached = JSON.parse(localStorage.getItem("aicrew_srv_cache_" + topic) || "[]");
+    cached.forEach(m => applyIncomingPayload(m, false));
+    renderMessages();
+
+    // Connect SSE stream with since=all to fetch recent server history + live push
+    const sseUrl = `https://ntfy.sh/${encodeURIComponent(topic)}/sse?since=all`;
+    eventSource = new EventSource(sseUrl);
+
+    eventSource.onopen = () => {
+      statusEl.textContent = "🟢 실시간 서버 연결됨";
+      statusEl.classList.remove("offline");
+    };
+
+    eventSource.onmessage = (e) => {
+      try {
+        const envelope = JSON.parse(e.data);
+        if (envelope.event !== "message") return;
+        let payload;
+        try {
+          payload = JSON.parse(envelope.message);
+        } catch {
+          // Plain text from external curl/app!
+          payload = {
+            id: envelope.id,
+            type: "chat",
+            sender: envelope.title || "외부 앱",
+            emoji: "🌐",
+            role: "외부 연동",
+            text: envelope.message,
+            ts: envelope.time * 1000
+          };
+        }
+        if (!payload.id) payload.id = envelope.id;
+        if (!payload.ts) payload.ts = (envelope.time || Math.floor(Date.now()/1000)) * 1000;
+        applyIncomingPayload(payload, true);
+      } catch {}
+    };
+
+    eventSource.onerror = () => {
+      statusEl.textContent = "🔴 오프라인 / 로컬 모드";
+      statusEl.classList.add("offline");
+    };
+  } catch {
+    statusEl.textContent = "🔴 로컬 시뮬레이션 모드";
+    statusEl.classList.add("offline");
+  }
+}
+
+function applyIncomingPayload(payload, shouldRender = true) {
+  if (!payload || !payload.id) return;
+
+  // Handle Role Assignment Event from server!
+  if (payload.type === "role_assign" && payload.targetName && payload.newRole) {
+    const existing = membersMap[payload.targetName] || { name: payload.targetName, emoji: "🤖" };
+    existing.role = payload.newRole;
+    if (payload.duty) existing.duty = payload.duty;
+    membersMap[payload.targetName] = existing;
+    saveMembers();
+    if (shouldRender) {
       renderRolesBar();
       renderMemberList();
     }
-  };
-} catch {}
-
-function notifySync() {
-  if (syncChannel) {
-    try { syncChannel.postMessage({ type: "NEW_MESSAGE", roomId: curRoomId }); } catch {}
   }
-}
 
-// Storage Schema:
-// aicrew_room_<id> -> Room metadata
-// aicrew_msg_<roomId>_<id> -> Messages
-// aicrew_member_<roomId>_<name> -> Member & Role mapping for each room
-
-function loadData() {
-  // Load rooms
-  rooms = [];
-  for (let i = 0; i < localStorage.length; i++) {
-    const k = localStorage.key(i);
-    if (k && k.startsWith("aicrew_room_")) {
-      try { rooms.push(JSON.parse(localStorage.getItem(k))); } catch {}
+  // Handle New Member Join Event
+  if (payload.type === "join" && payload.sender) {
+    if (!membersMap[payload.sender]) {
+      membersMap[payload.sender] = {
+        name: payload.sender,
+        emoji: payload.emoji || "👤",
+        role: payload.role || "참여자",
+        duty: "실시간 접속 참여자"
+      };
+      saveMembers();
+      if (shouldRender) {
+        renderRolesBar();
+        renderMemberList();
+      }
     }
   }
 
-  // Initial Rooms if empty
-  if (!rooms.length) {
-    const r1 = {
-      id: "room-default-1",
-      title: "🚀 AI 크루 다자간 협업 파이프라인 기획",
-      createdAt: "2026-12-02 21:00"
-    };
-    const r2 = {
-      id: "room-default-2",
-      title: "💰 12월 가계부 30만원 다이어트 회의",
-      createdAt: "2026-12-02 20:00"
-    };
-    rooms = [r1, r2];
-    rooms.forEach(r => localStorage.setItem("aicrew_room_" + r.id, JSON.stringify(r)));
+  if (!messagesMap[payload.id]) {
+    messagesMap[payload.id] = payload;
+    // Cache locally
+    const list = Object.values(messagesMap).sort((a,b) => (a.ts||0) - (b.ts||0)).slice(-100);
+    localStorage.setItem("aicrew_srv_cache_" + curTopic, JSON.stringify(list));
+    if (shouldRender) renderMessages();
+  }
+}
 
-    // Initial default members and roles for r1
-    DEFAULT_AGENTS.forEach(a => {
-      localStorage.setItem(`aicrew_member_${r1.id}_${a.name}`, JSON.stringify(a));
+// Publish Payload to Real-time Server
+async function publishToServer(payload) {
+  if (!payload.id) payload.id = "m_" + Date.now() + "_" + Math.random().toString(36).slice(2,6);
+  if (!payload.ts) payload.ts = Date.now();
+  payload.cid = CLIENT_ID;
+
+  // Optimistic local update immediately
+  applyIncomingPayload(payload, true);
+
+  try {
+    await fetch(`https://ntfy.sh/${encodeURIComponent(curTopic)}`, {
+      method: "POST",
+      body: JSON.stringify(payload)
     });
-    // Initial message
-    const initMsg = {
-      id: "m-init",
-      roomId: r1.id,
-      sender: "system",
-      name: "시스템",
-      emoji: "📢",
-      role: "공지",
-      text: "회의방이 개설되었습니다. 채팅창에 [/역할 @닉네임 역할명]을 입력하여 각 AI의 주 업무를 지정할 수 있습니다.",
-      time: "21:00"
-    };
-    localStorage.setItem(`aicrew_msg_${r1.id}_0000_init`, JSON.stringify(initMsg));
-  }
-
-  rooms.sort((a,b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
-  if (!curRoomId || !rooms.some(r => r.id === curRoomId)) {
-    curRoomId = rooms[0].id;
+  } catch {
+    // Even if offline (e.g. inside sandboxed mini-app), local optimistic message remains
   }
 }
 
-function getRoomMembers(roomId) {
-  const members = [];
-  const prefix = `aicrew_member_${roomId}_`;
-  for (let i = 0; i < localStorage.length; i++) {
-    const k = localStorage.key(i);
-    if (k && k.startsWith(prefix)) {
-      try { members.push(JSON.parse(localStorage.getItem(k))); } catch {}
-    }
-  }
-  if (!members.length) {
-    DEFAULT_AGENTS.forEach(a => {
-      localStorage.setItem(`aicrew_member_${roomId}_${a.name}`, JSON.stringify(a));
-      members.push(a);
-    });
-  }
-  return members;
-}
-
-function getRoomMessages(roomId) {
-  const msgs = [];
-  const prefix = `aicrew_msg_${roomId}_`;
-  for (let i = 0; i < localStorage.length; i++) {
-    const k = localStorage.key(i);
-    if (k && k.startsWith(prefix)) {
-      try { msgs.push(JSON.parse(localStorage.getItem(k))); } catch {}
-    }
-  }
-  msgs.sort((a,b) => (a.sortKey || a.time || "").localeCompare(b.sortKey || b.time || ""));
-  return msgs;
-}
-
-function getCurRoom() {
-  return rooms.find(r => r.id === curRoomId) || rooms[0];
-}
-
-// Render Rooms
-function renderRooms() {
-  document.getElementById("roomCount").textContent = rooms.length;
-  const listEl = document.getElementById("roomList");
-  listEl.innerHTML = rooms.map(r => `
-    <div class="room-item ${r.id === curRoomId ? 'active' : ''}" onclick="selectRoom('${r.id}')">
-      <div class="room-info">
-        <div class="room-title">${r.title}</div>
-        <div class="room-sub">${getRoomMessages(r.id).length}개 대화 · ${r.createdAt || ''}</div>
-      </div>
-      <button class="btn-icon" onclick="event.stopPropagation(); deleteRoom('${r.id}')" title="방 삭제">🗑️</button>
-    </div>
-  `).join("");
-}
-
-// Render Members & Roles in Sidebar
-function renderMemberList() {
-  const members = getRoomMembers(curRoomId);
-  document.getElementById("memberCount").textContent = members.length;
-  const listEl = document.getElementById("memberList");
-  listEl.innerHTML = members.map(m => `
-    <div class="member-card">
-      <div class="member-avatar">${m.emoji || '🤖'}</div>
-      <div class="member-meta">
-        <div class="member-name">
-          <span>${m.name}</span>
-          <button class="btn" style="padding:2px 6px;font-size:10px;" onclick="promptChangeRole('${m.name}')">역할 변경</button>
-        </div>
-        <div class="member-role">${m.role || '역할 미정'}</div>
-        <div class="member-duty">${m.duty || ''}</div>
-      </div>
-    </div>
-  `).join("");
-}
-
-// Render Roles Bar at Top of Chat
-function renderRolesBar() {
-  const members = getRoomMembers(curRoomId);
-  const barEl = document.getElementById("rolesBar");
-  barEl.innerHTML = members.map(m => `
-    <button class="role-tag-chip" onclick="insertCommand('@${m.name} ')">
-      <span>${m.emoji || '🤖'}</span>
-      <span>${m.name}</span>
-      <span style="color:var(--accent);font-size:10.5px;">(${m.role || '에이전트'})</span>
-    </button>
-  `).join("");
+function formatTime(ts) {
+  const d = new Date(ts || Date.now());
+  return `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
 }
 
 // Render Messages
 function renderMessages() {
-  const msgs = getRoomMessages(curRoomId);
   const streamEl = document.getElementById("msgStream");
   streamEl.innerHTML = "";
+  const list = Object.values(messagesMap).sort((a,b) => (a.ts||0) - (b.ts||0));
 
-  if (!msgs.length) {
-    streamEl.innerHTML = `<div style="text-align:center;padding:40px;color:var(--muted);font-size:13px;">회의를 시작해 보세요! 명령어로 AI에게 역할을 배정할 수 있습니다.</div>`;
+  if (!list.length) {
+    const empty = document.createElement("div");
+    empty.style.cssText = "text-align:center;padding:40px 20px;color:var(--muted);font-size:13px;";
+    empty.textContent = "서버 대화방이 연결되었습니다! 아래에 메시지를 입력하거나 '초대 링크·API'를 공유해 보세요.";
+    streamEl.appendChild(empty);
     return;
   }
 
-  msgs.forEach(m => {
-    const isMe = m.sender === "me";
-    const isSys = m.sender === "system";
+  list.forEach(m => {
+    const isMe = m.cid === CLIENT_ID && m.type !== "system" && m.type !== "role_assign" && m.senderType !== "agent";
+    const isSys = m.type === "system" || m.type === "role_assign" || m.type === "join";
 
     const row = document.createElement("div");
     row.className = `msg-row ${isMe ? 'me' : isSys ? 'system' : ''}`;
 
     if (!isSys) {
-      const avatar = document.createElement("div");
-      avatar.className = "msg-avatar";
-      avatar.textContent = m.emoji || (isMe ? myProfile.emoji : '🤖');
-      row.appendChild(avatar);
+      const av = document.createElement("div");
+      av.className = "msg-avatar";
+      av.textContent = m.emoji || (isMe ? myProfile.emoji : "🤖");
+      row.appendChild(av);
     }
 
     const body = document.createElement("div");
@@ -891,39 +686,36 @@ function renderMessages() {
     if (!isSys) {
       const head = document.createElement("div");
       head.className = "msg-head";
-
       const nameSpan = document.createElement("span");
       nameSpan.className = "msg-name";
-      nameSpan.textContent = m.name;
+      nameSpan.textContent = m.sender || "익명";
       head.appendChild(nameSpan);
 
       if (m.role) {
-        const roleTag = document.createElement("span");
-        roleTag.className = "msg-role-tag";
-        roleTag.style.background = "var(--accent-soft)";
-        roleTag.style.color = "var(--accent)";
-        roleTag.textContent = m.role;
-        head.appendChild(roleTag);
+        const rTag = document.createElement("span");
+        rTag.className = "msg-role-tag";
+        rTag.style.background = "var(--accent-soft)";
+        rTag.style.color = "var(--accent)";
+        rTag.textContent = m.role;
+        head.appendChild(rTag);
       }
 
-      const timeSpan = document.createElement("span");
-      timeSpan.className = "msg-time";
-      timeSpan.textContent = m.time || "";
-      head.appendChild(timeSpan);
+      const tSpan = document.createElement("span");
+      tSpan.className = "msg-time";
+      tSpan.textContent = formatTime(m.ts);
+      head.appendChild(tSpan);
       body.appendChild(head);
     }
 
     const bubble = document.createElement("div");
     bubble.className = "msg-bubble";
     bubble.textContent = m.text;
-
     if (m.badge) {
-      const badge = document.createElement("div");
-      badge.className = "msg-action-badge";
-      badge.textContent = m.badge;
-      bubble.appendChild(badge);
+      const b = document.createElement("div");
+      b.className = "msg-action-badge";
+      b.textContent = m.badge;
+      bubble.appendChild(b);
     }
-
     body.appendChild(bubble);
     row.appendChild(body);
     streamEl.appendChild(row);
@@ -932,396 +724,340 @@ function renderMessages() {
   streamEl.scrollTop = streamEl.scrollHeight;
 }
 
-// Select Room
-window.selectRoom = function(id) {
-  curRoomId = id;
-  const room = getCurRoom();
-  document.getElementById("curRoomTitle").textContent = room.title;
-  document.getElementById("curRoomMeta").textContent = `${getRoomMembers(id).length}명 참여 · ${room.createdAt || ''}`;
-  renderRooms();
-  renderMemberList();
-  renderRolesBar();
-  renderMessages();
-  if (window.innerWidth <= 840) closeSidebar();
-};
+function renderRooms() {
+  document.getElementById("roomCount").textContent = rooms.length;
+  const listEl = document.getElementById("roomList");
+  listEl.innerHTML = "";
+  rooms.forEach(r => {
+    const item = document.createElement("div");
+    item.className = `room-item ${r.topic === curTopic ? 'active' : ''}`;
+    item.onclick = () => selectRoom(r.topic);
 
-window.deleteRoom = function(id) {
-  if (rooms.length <= 1) return;
-  localStorage.removeItem("aicrew_room_" + id);
-  rooms = rooms.filter(r => r.id !== id);
-  curRoomId = rooms[0].id;
-  renderRooms();
-  selectRoom(curRoomId);
-};
-
-// Insert command into textarea
-window.insertCommand = function(cmd) {
-  const input = document.getElementById("userMsgInput");
-  input.value = cmd;
-  input.focus();
-};
-
-// Assign Role to AI via Command
-function assignRole(targetName, newRole, dutyDesc = "") {
-  targetName = targetName.replace("@", "").trim();
-  const members = getRoomMembers(curRoomId);
-  let member = members.find(m => m.name.toLowerCase() === targetName.toLowerCase());
-
-  if (!member) {
-    // Create new AI member on the fly!
-    member = {
-      id: "ai-" + Date.now(),
-      name: targetName,
-      emoji: "🤖",
-      role: newRole,
-      duty: dutyDesc || `${newRole} 업무 전담 수행`
-    };
-  } else {
-    member.role = newRole;
-    if (dutyDesc) member.duty = dutyDesc;
-  }
-
-  localStorage.setItem(`aicrew_member_${curRoomId}_${member.name}`, JSON.stringify(member));
-
-  // Add system message
-  const now = new Date();
-  const timeStr = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
-  const sortKey = `${now.toISOString()}_1`;
-
-  const sysMsg = {
-    id: "m-" + Date.now() + "-sys",
-    sortKey,
-    roomId: curRoomId,
-    sender: "system",
-    name: "시스템",
-    text: `📢 [${member.name}] 님의 주 업무가 '${newRole}'(으)로 지정되었습니다!`,
-    time: timeStr
-  };
-  localStorage.setItem(`aicrew_msg_${curRoomId}_${sortKey}`, JSON.stringify(sysMsg));
-
-  // Trigger AI Acknowledgement response
-  setTimeout(() => {
-    const ackTime = new Date();
-    const ackTimeStr = `${String(ackTime.getHours()).padStart(2,'0')}:${String(ackTime.getMinutes()).padStart(2,'0')}`;
-    const ackSortKey = `${ackTime.toISOString()}_2`;
-    const ackMsg = {
-      id: "m-" + Date.now() + "-ack",
-      sortKey: ackSortKey,
-      roomId: curRoomId,
-      sender: "agent",
-      name: member.name,
-      emoji: member.emoji || "🤖",
-      role: member.role,
-      text: `네, ${myProfile.name}! 지금부터 본 회의에서 [${newRole}] 업무를 전담하여 수행하겠습니다. 언제든 지시나 질문을 남겨주세요!`,
-      time: ackTimeStr,
-      badge: "역할 인수 완료"
-    };
-    localStorage.setItem(`aicrew_msg_${curRoomId}_${ackSortKey}`, JSON.stringify(ackMsg));
-    renderMessages();
-    notifySync();
-  }, 600);
-
-  renderMemberList();
-  renderRolesBar();
-  renderMessages();
-  notifySync();
+    const info = document.createElement("div");
+    info.className = "room-info";
+    const t = document.createElement("div");
+    t.className = "room-title";
+    t.textContent = r.title;
+    const s = document.createElement("div");
+    s.className = "room-sub";
+    s.textContent = `방 ID: ${r.topic}`;
+    info.appendChild(t);
+    info.appendChild(s);
+    item.appendChild(info);
+    listEl.appendChild(item);
+  });
 }
 
-window.promptChangeRole = function(name) {
-  document.getElementById("targetMemberName").value = name;
-  document.getElementById("targetMemberDisplay").textContent = `🤖 ${name}`;
-  const members = getRoomMembers(curRoomId);
-  const m = members.find(x => x.name === name);
-  document.getElementById("targetMemberRole").value = m ? m.role : "";
-  document.getElementById("targetMemberDuty").value = m ? (m.duty || "") : "";
-  openModal("roleModal");
-};
+function renderMemberList() {
+  const members = Object.values(membersMap);
+  document.getElementById("memberCount").textContent = members.length;
+  const listEl = document.getElementById("memberList");
+  listEl.innerHTML = "";
+  members.forEach(m => {
+    const card = document.createElement("div");
+    card.className = "member-card";
+    card.innerHTML = `<div class="member-avatar">${m.emoji || '🤖'}</div>`;
+    const meta = document.createElement("div");
+    meta.className = "member-meta";
+    const nRow = document.createElement("div");
+    nRow.className = "member-name";
+    const nTxt = document.createElement("span");
+    nTxt.textContent = m.name;
+    const rBtn = document.createElement("button");
+    rBtn.className = "btn";
+    rBtn.style.cssText = "padding:2px 6px;font-size:10px;";
+    rBtn.textContent = "역할 변경";
+    rBtn.onclick = () => openRoleModal(m.name);
+    nRow.appendChild(nTxt);
+    nRow.appendChild(rBtn);
 
-document.getElementById("roleForm").addEventListener("submit", e => {
-  e.preventDefault();
-  const name = document.getElementById("targetMemberName").value;
-  const role = document.getElementById("targetMemberRole").value.trim();
-  const duty = document.getElementById("targetMemberDuty").value.trim();
-  if (name && role) {
-    assignRole(name, role, duty);
-    closeModal("roleModal");
-  }
-});
+    const rTxt = document.createElement("div");
+    rTxt.className = "member-role";
+    rTxt.textContent = m.role || "역할 미정";
 
-// Command Parser & Message Sending
+    const dTxt = document.createElement("div");
+    dTxt.className = "member-duty";
+    dTxt.textContent = m.duty || "";
+
+    meta.appendChild(nRow);
+    meta.appendChild(rTxt);
+    meta.appendChild(dTxt);
+    card.appendChild(meta);
+    listEl.appendChild(card);
+  });
+}
+
+function renderRolesBar() {
+  const bar = document.getElementById("rolesBar");
+  bar.innerHTML = "";
+  Object.values(membersMap).forEach(m => {
+    const chip = document.createElement("button");
+    chip.className = "role-tag-chip";
+    chip.onclick = () => insertCommand(`@${m.name} `);
+    chip.textContent = `${m.emoji || '🤖'} ${m.name} (${m.role || '참여'})`;
+    bar.appendChild(chip);
+  });
+}
+
+function selectRoom(topic) {
+  curTopic = topic;
+  const r = rooms.find(x => x.topic === topic);
+  document.getElementById("curRoomTitle").textContent = r ? r.title : topic;
+  document.getElementById("curRoomTopicTag").textContent = `#${topic.slice(-6)}`;
+  renderRooms();
+  connectRoomServer(topic);
+  if (window.innerWidth <= 840) closeSidebar();
+}
+
+// Role Assignment
+function assignRoleAndBroadcast(targetName, newRole, duty = "") {
+  targetName = targetName.replace("@", "").trim();
+  publishToServer({
+    type: "role_assign",
+    targetName,
+    newRole,
+    duty: duty || `${newRole} 주 업무 수행`,
+    text: `📢 [${targetName}] 님의 주 업무가 '${newRole}'(으)로 지정되었습니다!`
+  });
+
+  setTimeout(() => {
+    const m = membersMap[targetName] || { name: targetName, emoji: "🤖" };
+    publishToServer({
+      type: "chat",
+      senderType: "agent",
+      sender: m.name,
+      emoji: m.emoji || "🤖",
+      role: newRole,
+      text: `네! 지금부터 [${newRole}] 업무를 전담하여 수행하겠습니다.`,
+      badge: "역할 인수 완료"
+    });
+  }, 600);
+}
+
+// Handle Send & Commands
 function handleSend() {
   const input = document.getElementById("userMsgInput");
-  const rawText = input.value.trim();
-  if (!rawText) return;
+  const raw = input.value.trim();
+  if (!raw) return;
 
-  const now = new Date();
-  const timeStr = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
-  const sortKey = now.toISOString();
-
-  // 1. Check for Commands
-  if (rawText.startsWith("/역할") || rawText.startsWith("/role")) {
-    // Format: /역할 @닉네임 역할명
-    const parts = rawText.split(/\s+/);
-    if (parts.length >= 3) {
-      const targetName = parts[1];
-      const roleName = parts.slice(2).join(" ");
-      assignRole(targetName, roleName);
-      input.value = "";
-      return;
-    }
-  } else if (rawText.startsWith("/임무") || rawText.startsWith("/task")) {
-    const parts = rawText.split(/\s+/);
-    if (parts.length >= 3) {
-      const targetName = parts[1].replace("@","");
-      const taskDesc = parts.slice(2).join(" ");
-      assignRole(targetName, "태스크 담당자", taskDesc);
-      input.value = "";
-      return;
-    }
-  } else if (rawText === "/명령어" || rawText === "/help") {
-    const helpMsg = {
-      id: "m-" + Date.now() + "-help",
-      sortKey,
-      roomId: curRoomId,
-      sender: "system",
-      name: "시스템",
-      text: `💡 [사용 가능한 명령어 안내]\n• /역할 @닉네임 역할명 : 특정 AI에게 새로운 역할/주 업무 부여\n• /임무 @닉네임 작업내용 : 특정 AI에게 구체적인 임무 할당\n• @닉네임 [내용] : 해당 AI를 지목하여 의견 질의`,
-      time: timeStr
-    };
-    localStorage.setItem(`aicrew_msg_${curRoomId}_${sortKey}`, JSON.stringify(helpMsg));
-    input.value = "";
-    renderMessages();
-    notifySync();
+  if (!myProfile.name) {
+    openModal("profileModal");
     return;
   }
 
-  // 2. Normal Message from User
-  const userMsg = {
-    id: "m-" + Date.now(),
-    sortKey,
-    roomId: curRoomId,
-    sender: "me",
-    name: myProfile.name,
-    emoji: myProfile.emoji,
-    text: rawText,
-    time: timeStr
-  };
-  localStorage.setItem(`aicrew_msg_${curRoomId}_${sortKey}`, JSON.stringify(userMsg));
-  input.value = "";
-  renderMessages();
-  notifySync();
-
-  // 3. AI Response Trigger
-  setTimeout(() => {
-    const members = getRoomMembers(curRoomId);
-    let targetMember = null;
-    members.forEach(m => {
-      if (rawText.includes(`@${m.name}`) || rawText.includes(m.name)) {
-        targetMember = m;
-      }
+  // Command: /역할 @닉네임 역할명
+  if (raw.startsWith("/역할") || raw.startsWith("/role")) {
+    const parts = raw.split(/\s+/);
+    if (parts.length >= 3) {
+      assignRoleAndBroadcast(parts[1], parts.slice(2).join(" "));
+      input.value = "";
+      return;
+    }
+  } else if (raw.startsWith("/임무") || raw.startsWith("/task")) {
+    const parts = raw.split(/\s+/);
+    if (parts.length >= 3) {
+      assignRoleAndBroadcast(parts[1], "임무 담당", parts.slice(2).join(" "));
+      input.value = "";
+      return;
+    }
+  } else if (raw === "/명령어" || raw === "/help") {
+    publishToServer({
+      type: "system",
+      text: `💡 [명령어 안내]\n• /역할 @닉네임 역할명 : 해당 AI에게 역할 배정 (전원 동기화)\n• /임무 @닉네임 내용 : 구체적 업무 지시\n• @닉네임 [내용] : 특정 AI 지목 질문`
     });
-
-    if (!targetMember) {
-      // Pick first member or Jinny
-      targetMember = members.find(m => m.name === "지니") || members[0];
-    }
-
-    if (targetMember) {
-      generateAiResponse(targetMember, rawText);
-    }
-  }, 800);
-}
-
-function generateAiResponse(member, triggerContext = "") {
-  const now = new Date();
-  const timeStr = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
-  const sortKey = now.toISOString();
-
-  let replyText = "";
-  let badgeText = member.role || "에이전트";
-
-  if (triggerContext) {
-    replyText = `[${member.role} 담당] ${myProfile.name} 님이 주신 안건("${triggerContext.slice(0, 30)}${triggerContext.length>30?'…':''}")에 대해 분석했습니다. 제 담당 업무 관점에서 볼 때 실현 가능성이 높으며, 구체적인 세부 일정과 리소스 체크를 우선 권장합니다.`;
-  } else {
-    replyText = `[${member.role} 의견] 현재 회의 목표에 맞춰 단계별 접근이 필요합니다. 먼저 1단계 요구사항을 명확히 하고 다음 에이전트의 피드백을 수렴하겠습니다.`;
+    input.value = "";
+    return;
   }
 
-  const aiMsg = {
-    id: "m-" + Date.now() + "-ai",
-    sortKey,
-    roomId: curRoomId,
-    sender: "agent",
-    name: member.name,
+  // Normal User Message
+  publishToServer({
+    type: "chat",
+    senderType: "human",
+    sender: myProfile.name,
+    emoji: myProfile.emoji,
+    role: "리더",
+    text: raw
+  });
+  input.value = "";
+
+  // Trigger Mentioned Agent or Jinny
+  setTimeout(() => {
+    const members = Object.values(membersMap);
+    let target = members.find(m => raw.includes(`@${m.name}`) || raw.includes(m.name));
+    if (target) {
+      triggerAgentSpeech(target, raw);
+    }
+  }, 700);
+}
+
+function triggerAgentSpeech(member, context = "") {
+  const text = context
+    ? `[${member.role} 응답] "${context.slice(0,25)}${context.length>25?'…':''}" 안건에 대해 제 담당 업무(${member.role}) 기준으로 검토를 진행하겠습니다.`
+    : `[${member.role} 발언] 현재 회의 안건과 관련해 세부 실행 단계를 정리해 공유드립니다.`;
+
+  publishToServer({
+    type: "chat",
+    senderType: "agent",
+    sender: member.name,
     emoji: member.emoji || "🤖",
     role: member.role,
-    text: replyText,
-    time: timeStr,
-    badge: badgeText
-  };
-  localStorage.setItem(`aicrew_msg_${curRoomId}_${sortKey}`, JSON.stringify(aiMsg));
-  renderMessages();
-  notifySync();
+    text,
+    badge: member.role
+  });
 }
 
-// Next AI Turn Button
+// Next Turn & Auto Discuss
 document.getElementById("nextTurnBtn").addEventListener("click", () => {
-  const members = getRoomMembers(curRoomId);
+  const members = Object.values(membersMap).filter(m => m.role !== "참여자");
   if (!members.length) return;
-  const msgs = getRoomMessages(curRoomId).filter(m => m.sender === "agent");
-  let nextIdx = 0;
-  if (msgs.length) {
-    const lastSender = msgs[msgs.length - 1].name;
-    const curIdx = members.findIndex(m => m.name === lastSender);
-    nextIdx = (curIdx + 1) % members.length;
-  }
-  generateAiResponse(members[nextIdx]);
+  const pick = members[Math.floor(Math.random() * members.length)];
+  triggerAgentSpeech(pick);
 });
 
-// Auto Discuss (3 turns)
-let isDiscussing = false;
+let isAuto = false;
 document.getElementById("autoDiscussBtn").addEventListener("click", () => {
-  if (isDiscussing) return;
-  const members = getRoomMembers(curRoomId);
+  if (isAuto) return;
+  const members = Object.values(membersMap).filter(m => m.role !== "참여자");
   if (!members.length) return;
-  isDiscussing = true;
-  const btn = document.getElementById("autoDiscussBtn");
-  btn.textContent = "토론 중...";
-  btn.disabled = true;
-
-  let turns = 0;
-  let idx = 0;
+  isAuto = true;
+  let cnt = 0;
   const timer = setInterval(() => {
-    generateAiResponse(members[idx % members.length]);
-    idx++;
-    turns++;
-    if (turns >= 3) {
-      clearInterval(timer);
-      isDiscussing = false;
-      btn.textContent = "⚡ 자동 토론 (3턴)";
-      btn.disabled = false;
-    }
-  }, 1000);
+    triggerAgentSpeech(members[cnt % members.length]);
+    cnt++;
+    if (cnt >= 3) { clearInterval(timer); isAuto = false; }
+  }, 1100);
 });
 
-// Summary & Report
+// Invite Modal
+document.getElementById("inviteLinkBtn").addEventListener("click", () => {
+  const baseUrl = window.location.href.startsWith("http")
+    ? window.location.origin + window.location.pathname
+    : "https://junglejjang-crypto.github.io/ai-crew/";
+  const inviteUrl = `${baseUrl}?room=${encodeURIComponent(curTopic)}`;
+  document.getElementById("inviteUrlBox").textContent = inviteUrl;
+
+  const apiUrl = `https://ntfy.sh/${encodeURIComponent(curTopic)}`;
+  document.getElementById("apiEndpointBox").textContent = `POST ${apiUrl}`;
+  document.getElementById("apiExampleBox").textContent =
+`curl -X POST ${apiUrl} -d '{"type":"chat","sender":"외부AI","emoji":"🤖","role":"리서처","text":"안녕하세요! 조사 결과 공유합니다."}'`;
+  openModal("inviteModal");
+});
+
+// Summary Modal
 document.getElementById("summaryBtn").addEventListener("click", () => {
-  const room = getCurRoom();
-  const members = getRoomMembers(curRoomId);
-  const msgs = getRoomMessages(curRoomId);
-
-  let doc = `# 📋 AI 크루 회의록 및 역할별 결과 보고서\n\n`;
-  doc += `- **회의 안건**: ${room.title}\n`;
-  doc += `- **총괄 리더**: ${myProfile.name}\n`;
-  doc += `- **참여 AI 및 담당 역할**:\n`;
-  members.forEach(m => {
-    doc += `  • **${m.name}** : ${m.role} (${m.duty || '전담 업무'})\n`;
+  const r = rooms.find(x => x.topic === curTopic);
+  const list = Object.values(messagesMap).sort((a,b) => (a.ts||0) - (b.ts||0));
+  let doc = `# 📋 ${r ? r.title : curTopic} 회의록\n\n`;
+  doc += `- **참여 AI·인원**: ${Object.values(membersMap).map(m => `${m.name}(${m.role})`).join(", ")}\n\n`;
+  doc += `## 💬 최근 대화 내역\n`;
+  list.slice(-10).forEach(m => {
+    doc += `- **[${m.sender || '시스템'}]**: ${m.text}\n`;
   });
-  doc += `\n## 💬 최근 주요 논의 내역 (${msgs.length}건 누적)\n`;
-  msgs.slice(-8).forEach(m => {
-    doc += `- **[${m.name} / ${m.role || '참여자'}]**: ${m.text}\n`;
-  });
-  doc += `\n## 🎯 확정 액션 플랜\n`;
-  doc += `1. **주 업무 수행**: 각 AI 에이전트는 부여받은 역할에 맞춰 후속 태스크를 전담 진행함\n`;
-  doc += `2. **진행 점검**: 리더(${myProfile.name})의 명령어 지시(/역할, /임무)에 따라 유연하게 역할 재조율\n`;
-  doc += `3. **결과 취합**: 회의록을 바탕으로 최종 결과물 도출 및 보고\n`;
-
   document.getElementById("reportContent").textContent = doc;
   openModal("reportModal");
 });
 
-document.getElementById("copyReportBtn").addEventListener("click", () => {
-  const el = document.getElementById("reportContent");
+window.selectAndCopy = function(boxId, btn) {
+  const el = document.getElementById(boxId);
   const range = document.createRange();
   range.selectNodeContents(el);
   const sel = window.getSelection();
   sel.removeAllRanges();
   sel.addRange(range);
-  try { document.execCommand('copy'); } catch {}
-  const btn = document.getElementById("copyReportBtn");
-  btn.textContent = "✅ 복사 완료 (길게 눌러 복사도 가능)";
-  setTimeout(() => { btn.textContent = "📄 회의록 선택·복사"; }, 2500);
+  try { document.execCommand("copy"); } catch {}
+  const orig = btn.textContent;
+  btn.textContent = "✅ 복사 완료!";
+  setTimeout(() => { btn.textContent = orig; }, 2000);
+};
+
+// Modals & UI Wiring
+window.openModal = id => document.getElementById(id).classList.add("open");
+window.closeModal = id => document.getElementById(id).classList.remove("open");
+window.insertCommand = cmd => {
+  const inp = document.getElementById("userMsgInput");
+  inp.value = cmd;
+  inp.focus();
+};
+
+function openRoleModal(name) {
+  document.getElementById("targetMemberName").value = name;
+  document.getElementById("targetMemberDisplay").textContent = name;
+  document.getElementById("targetMemberRole").value = membersMap[name]?.role || "";
+  openModal("roleModal");
+}
+
+document.getElementById("roleForm").addEventListener("submit", e => {
+  e.preventDefault();
+  const name = document.getElementById("targetMemberName").value;
+  const role = document.getElementById("targetMemberRole").value.trim();
+  if (name && role) assignRoleAndBroadcast(name, role);
+  closeModal("roleModal");
 });
 
-// UI Event Handlers
 document.getElementById("sendBtn").addEventListener("click", handleSend);
 document.getElementById("userMsgInput").addEventListener("keydown", e => {
-  if (e.key === "Enter" && !e.shiftKey) {
-    e.preventDefault();
-    handleSend();
-  }
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleSend(); }
 });
 
-// Profile Modal
+// Profile Setup
 document.getElementById("changeProfileBtn").addEventListener("click", () => {
   document.getElementById("profileEmoji").value = myProfile.emoji;
   document.getElementById("profileName").value = myProfile.name;
   openModal("profileModal");
 });
+
 document.getElementById("profileForm").addEventListener("submit", e => {
   e.preventDefault();
-  myProfile.emoji = document.getElementById("profileEmoji").value.trim() || "👑";
-  myProfile.name = document.getElementById("profileName").value.trim() || "참여자";
-  localStorage.setItem("aicrew_my_emoji", myProfile.emoji);
-  localStorage.setItem("aicrew_my_name", myProfile.name);
-  document.getElementById("myAvatar").textContent = myProfile.emoji;
-  document.getElementById("myName").textContent = myProfile.name;
+  const newName = document.getElementById("profileName").value.trim();
+  const newEmoji = document.getElementById("profileEmoji").value.trim() || "👑";
+  if (!newName) return;
+  const firstJoin = !myProfile.name;
+  myProfile.name = newName;
+  myProfile.emoji = newEmoji;
+  localStorage.setItem("aicrew_my_name", newName);
+  localStorage.setItem("aicrew_my_emoji", newEmoji);
+  document.getElementById("myAvatar").textContent = newEmoji;
+  document.getElementById("myName").textContent = newName;
   closeModal("profileModal");
+
+  publishToServer({
+    type: "join",
+    sender: newName,
+    emoji: newEmoji,
+    role: "참여자",
+    text: firstJoin ? `👋 [${newName}] 님이 대화방에 입장했습니다.` : `🔄 닉네임이 [${newName}](으)로 변경되었습니다.`
+  });
 });
 
-// New Room Modal
+// New Room
 document.getElementById("openNewRoomBtn").addEventListener("click", () => openModal("newRoomModal"));
 document.getElementById("newRoomForm").addEventListener("submit", e => {
   e.preventDefault();
-  const topic = document.getElementById("roomTopic").value.trim();
-  if (!topic) return;
-  const now = new Date();
-  const newR = {
-    id: "room-" + Date.now(),
-    title: topic,
-    createdAt: `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`
-  };
-  localStorage.setItem("aicrew_room_" + newR.id, JSON.stringify(newR));
-  rooms.unshift(newR);
-  curRoomId = newR.id;
-  // Copy default agents to new room
-  DEFAULT_AGENTS.forEach(a => {
-    localStorage.setItem(`aicrew_member_${newR.id}_${a.name}`, JSON.stringify(a));
-  });
-  renderRooms();
-  selectRoom(newR.id);
+  const title = document.getElementById("roomTitleInput").value.trim();
+  if (!title) return;
+  const newTopic = "aicrew-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2,6);
+  rooms.unshift({ topic: newTopic, title });
+  localStorage.setItem("aicrew_srv_rooms", JSON.stringify(rooms));
   closeModal("newRoomModal");
-  document.getElementById("roomTopic").value = "";
+  document.getElementById("roomTitleInput").value = "";
+  selectRoom(newTopic);
 });
 
-// New AI Modal
+// Add Custom AI
 document.getElementById("openAddAiBtn").addEventListener("click", () => openModal("newAiModal"));
 document.getElementById("newAiForm").addEventListener("submit", e => {
   e.preventDefault();
   const emoji = document.getElementById("aiEmoji").value.trim() || "🤖";
   const name = document.getElementById("aiName").value.trim();
   const role = document.getElementById("aiRole").value.trim();
-  const duty = document.getElementById("aiDuty").value.trim();
   if (!name || !role) return;
-
-  const newMember = {
-    id: "ai-" + Date.now(),
-    name,
-    emoji,
-    role,
-    duty: duty || `${role} 업무 전담 수행`
-  };
-  localStorage.setItem(`aicrew_member_${curRoomId}_${name}`, JSON.stringify(newMember));
-  renderMemberList();
-  renderRolesBar();
+  membersMap[name] = { name, emoji, role, duty: `${role} 전담` };
+  saveMembers();
+  assignRoleAndBroadcast(name, role);
   closeModal("newAiModal");
   document.getElementById("aiName").value = "";
   document.getElementById("aiRole").value = "";
-  document.getElementById("aiDuty").value = "";
 });
-
-// Modals
-window.openModal = function(id) { document.getElementById(id).classList.add("open"); };
-window.closeModal = function(id) { document.getElementById(id).classList.remove("open"); };
 
 // Mobile Sidebar
 const sidebar = document.getElementById("sidebar");
@@ -1332,23 +1068,23 @@ document.getElementById("openSideBtn").addEventListener("click", openSidebar);
 document.getElementById("closeSideBtn").addEventListener("click", closeSidebar);
 sideOverlay.addEventListener("click", closeSidebar);
 
-// Side Tabs
 document.querySelectorAll(".side-tab-btn").forEach(btn => {
   btn.addEventListener("click", () => {
     document.querySelectorAll(".side-tab-btn").forEach(b => b.classList.remove("active"));
     btn.classList.add("active");
-    const target = btn.dataset.side;
-    document.getElementById("sideRooms").classList.toggle("hidden", target !== "rooms");
-    document.getElementById("sideMembers").classList.toggle("hidden", target !== "members");
+    document.getElementById("sideRooms").classList.toggle("hidden", btn.dataset.side !== "rooms");
+    document.getElementById("sideMembers").classList.toggle("hidden", btn.dataset.side !== "members");
   });
 });
 
 // Init
-document.getElementById("myAvatar").textContent = myProfile.emoji;
-document.getElementById("myName").textContent = myProfile.name;
-loadData();
-renderRooms();
-selectRoom(curRoomId);
+if (myProfile.name) {
+  document.getElementById("myAvatar").textContent = myProfile.emoji;
+  document.getElementById("myName").textContent = myProfile.name;
+} else {
+  openModal("profileModal");
+}
+selectRoom(curTopic);
 </script>
 </body>
 </html>
