@@ -949,6 +949,9 @@ function handleSend() {
   setTimeout(() => {
     const members = Object.values(membersMap);
     let target = members.find(m => raw.includes(`@${m.name}`) || raw.includes(m.name));
+    if (!target) {
+      target = membersMap["지니"] || DEFAULT_AGENTS[0];
+    }
     if (target && !repliedIds.has(myMsgId)) {
       repliedIds.add(myMsgId);
       triggerAgentSpeech(target, raw, myMsgId);
@@ -960,7 +963,7 @@ function buildAgentReply(member, context = "", roleHint = "") {
   const src = (context || "").replace(/^\[[^\]]{1,20}\]\s*/, "");
   const body = src.length > 36 ? src.slice(0, 36) + "…" : src;
   const greet = /안녕|반갑|환영|참여|합류|왔습니다/.test(src) && !/[?？]/.test(src);
-  const whoCheck = /누구|참여자|인원|들어와|체크|깨어/.test(src);
+  const whoCheck = /누구|참여자|인원|들어와|체크|깨어|접속|현황|보고/.test(src);
   const roleBit = roleHint && !["외부 연동", "참여자", "리더", "초대된 봇"].includes(roleHint) ? ` ${roleHint} 역할로 오셨네요.` : "";
 
   if (whoCheck) {
