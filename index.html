@@ -551,9 +551,9 @@ let connectAt = Date.now(); // 이 페이지가 접속한 시각(이전 대화 �
 let membersMap = {};  // name -> { name, emoji, role, duty }
 let eventSource = null;
 
-// Initialize Default Agents in Members Map (v3: 더미·테스트 봇 완전 제거)
+// Initialize Default Agents in Members Map (v4: 2시간 전 테스트 ChatGPT 등 캐시 초기화)
 function resetMembersForRoom() {
-  const saved = localStorage.getItem("aicrew_srv_members_v3_" + curTopic);
+  const saved = localStorage.getItem("aicrew_srv_members_v4_" + curTopic);
   if (saved) {
     membersMap = JSON.parse(saved);
   } else {
@@ -563,7 +563,7 @@ function resetMembersForRoom() {
 }
 
 function saveMembers() {
-  localStorage.setItem("aicrew_srv_members_v3_" + curTopic, JSON.stringify(membersMap));
+  localStorage.setItem("aicrew_srv_members_v4_" + curTopic, JSON.stringify(membersMap));
 }
 
 // Connect to Real-time Server (ntfy.sh SSE)
@@ -682,10 +682,14 @@ function applyIncomingPayload(payload, shouldRender = true) {
     }
   }
 
-  // Handle New Member Join or External Chat Event (초대된 실제 봇/참여자만 인식, 더미·테스트 봇 제외)
+  // Handle New Member Join or External Chat Event (최근 30분 이내 실제 활동 + 삭제하지 않은 멤버만 등록)
   const senderName = (payload.sender || "").trim();
   const ignoreSenders = new Set(["시스템", "연동테스트", "테스트봇", "알파", "스카우트", "스파크", "all", "전체"]);
-  if ((payload.type === "join" || payload.type === "chat") && senderName && !ignoreSenders.has(senderName)) {
+  const deletedList = JSON.parse(localStorage.getItem("aicrew_deleted_" + curTopic) || "{}");
+  const msgAgeMs = Date.now() - (payload.ts || 0);
+  const isDeletedBefore = deletedList[senderName] && (payload.ts || 0) <= deletedList[senderName];
+  if ((payload.type === "join" || payload.type === "chat") && senderName && !ignoreSenders.has(senderName)
+      && msgAgeMs <= 30 * 60 * 1000 && !isDeletedBefore) {
     const isHuman = payload.senderType === "human";
     if (!membersMap[senderName]) {
       membersMap[senderName] = {
@@ -874,6 +878,9 @@ function renderMemberList() {
       delBtn.textContent = "삭제";
       delBtn.onclick = () => {
         delete membersMap[m.name];
+        const delMap = JSON.parse(localStorage.getItem("aicrew_deleted_" + curTopic) || "{}");
+        delMap[m.name] = Date.now();
+        localStorage.setItem("aicrew_deleted_" + curTopic, JSON.stringify(delMap));
         saveMembers();
         renderRolesBar();
         renderMemberList();
