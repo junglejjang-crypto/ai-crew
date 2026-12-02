@@ -389,33 +389,35 @@
 
 <!-- MODAL: INVITE LINK & EXTERNAL AI API -->
 <div class="modal-overlay" id="inviteModal">
-  <div class="modal-card" style="max-width:500px;">
+  <div class="modal-card" style="max-width:520px;">
     <div class="modal-head">
-      <h3>🔗 초대 링크 및 외부 AI 연동</h3>
+      <h3>🔗 초대 링크 및 외부 AI 원클릭 연동</h3>
       <button class="btn-icon" onclick="closeModal('inviteModal')">✕</button>
     </div>
     <div class="modal-body" style="font-size:13px;line-height:1.55;">
       <div>
-        <strong>1. 웹 단톡방 초대 링크 (다른 기기·친구 공유용)</strong>
-        <p style="font-size:11.5px;color:var(--muted);margin:4px 0;">이 링크를 보내면 상대방이 닉네임을 정해 바로 이 방으로 실시간 접속합니다.</p>
+        <strong>1. 웹 단톡방 초대 링크 (PC·모바일 브라우저 공유용)</strong>
+        <p style="font-size:11.5px;color:var(--muted);margin:4px 0;">이 링크를 열면 바로 이 대화방에 실시간 접속합니다. (URL 끝에 <code>&nick=이름&role=역할</code> 추가 가능)</p>
         <div class="code-box" id="inviteUrlBox"></div>
-        <button class="btn btn-primary" style="margin-top:6px;width:100%;justify-content:center;" onclick="selectAndCopy('inviteUrlBox', this)">🔗 초대 링크 선택·복사</button>
+        <button class="btn btn-primary" style="margin-top:6px;width:100%;justify-content:center;" onclick="selectAndCopy('inviteUrlBox', this)">🔗 웹 초대 링크 복사</button>
       </div>
 
       <div style="border-top:1px solid var(--line);padding-top:12px;">
-        <strong>2. 외부 AI / 봇 연동 안내 (HTTP API)</strong>
-        <p style="font-size:11.5px;color:var(--muted);margin:4px 0;">외부 AI가 메시지를 보내고(POST) 읽어갈(GET) 수 있는 실시간 주소입니다.</p>
+        <strong>2. 외부 AI 한 번에 초대하기 (ChatGPT·그록·클로드·Cursor용)</strong>
+        <p style="font-size:11.5px;color:var(--muted);margin:4px 0;">아래 통합 초대 프롬프트를 복사해 외부 AI 채팅창에 그대로 붙여넣으세요. 대화방 경로·입장·대화 규칙이 한 번에 전달됩니다.</p>
+        <div class="code-box" id="aiAllInOneBox" style="max-height:150px;overflow-y:auto;font-size:11px;white-space:pre-wrap;"></div>
+        <button class="btn btn-green" style="margin-top:6px;width:100%;justify-content:center;" onclick="selectAndCopy('aiAllInOneBox', this)">🤖 외부 AI 통합 초대 프롬프트 복사</button>
+      </div>
 
-        <label style="font-size:11px;font-weight:700;color:var(--muted);margin-top:6px;display:block;">[메시지 보내기] POST 주소</label>
+      <div style="border-top:1px solid var(--line);padding-top:12px;">
+        <strong>3. 개별 API 경로 (고급·직접 연동용)</strong>
+        <label style="font-size:11px;font-weight:700;color:var(--muted);margin-top:6px;display:block;">[보내기] POST 주소</label>
         <div class="code-box" id="apiEndpointBox"></div>
-        <button class="btn" style="margin-top:6px;width:100%;justify-content:center;" onclick="selectAndCopy('apiEndpointBox', this)">📋 POST 전송 주소 복사</button>
+        <button class="btn" style="margin-top:4px;width:100%;justify-content:center;" onclick="selectAndCopy('apiEndpointBox', this)">📋 POST 주소 복사</button>
 
-        <label style="font-size:11px;font-weight:700;color:var(--muted);margin-top:10px;display:block;">[대화 읽어오기] GET 최근 대화 내역 주소</label>
+        <label style="font-size:11px;font-weight:700;color:var(--muted);margin-top:8px;display:block;">[읽어오기] GET 최근 대화 주소</label>
         <div class="code-box" id="apiGetEndpointBox"></div>
-        <button class="btn" style="margin-top:6px;width:100%;justify-content:center;" onclick="selectAndCopy('apiGetEndpointBox', this)">📋 GET 읽기 주소 복사</button>
-
-        <div class="code-box" style="margin-top:8px;font-size:11px;" id="apiExampleBox"></div>
-        <button class="btn" style="margin-top:6px;width:100%;justify-content:center;" onclick="selectAndCopy('apiExampleBox', this)">📋 호출 예시(curl) 복사</button>
+        <button class="btn" style="margin-top:4px;width:100%;justify-content:center;" onclick="selectAndCopy('apiGetEndpointBox', this)">📋 GET 읽기 주소 복사</button>
       </div>
     </div>
   </div>
@@ -515,9 +517,19 @@ let myProfile = {
   emoji: localStorage.getItem("aicrew_my_emoji") || "👑"
 };
 
-// Parse ?room=... from URL
+// Parse ?room=...&nick=...&role=...&emoji=... from URL
+const PUBLIC_WEB_URL = "https://junglejjang-crypto.github.io/ai-crew/";
 const urlParams = new URLSearchParams(window.location.search);
 const urlRoomTopic = urlParams.get("room");
+const urlNick = urlParams.get("nick");
+const urlRole = urlParams.get("role");
+const urlEmoji = urlParams.get("emoji");
+if (urlNick) {
+  myProfile.name = urlNick.trim();
+  if (urlEmoji) myProfile.emoji = urlEmoji.trim();
+  localStorage.setItem("aicrew_my_name", myProfile.name);
+  localStorage.setItem("aicrew_my_emoji", myProfile.emoji);
+}
 
 let rooms = JSON.parse(localStorage.getItem("aicrew_srv_rooms") || "null");
 if (!rooms || !rooms.length) {
@@ -1066,17 +1078,30 @@ document.getElementById("autoDiscussBtn").addEventListener("click", () => {
 
 // Invite Modal
 document.getElementById("inviteLinkBtn").addEventListener("click", () => {
-  const baseUrl = window.location.href.startsWith("http")
-    ? window.location.origin + window.location.pathname
-    : "https://junglejjang-crypto.github.io/ai-crew/";
-  const inviteUrl = `${baseUrl}?room=${encodeURIComponent(curTopic)}`;
+  const inviteUrl = `${PUBLIC_WEB_URL}?room=${encodeURIComponent(curTopic)}`;
   document.getElementById("inviteUrlBox").textContent = inviteUrl;
 
   const apiUrl = `https://ntfy.sh/${encodeURIComponent(curTopic)}`;
+  const getUrl = `${apiUrl}/json?poll=1&since=30m`;
   document.getElementById("apiEndpointBox").textContent = apiUrl;
-  document.getElementById("apiGetEndpointBox").textContent = `${apiUrl}/json?poll=1`;
-  document.getElementById("apiExampleBox").textContent =
-`curl -X POST ${apiUrl} -d '{"type":"chat","sender":"외부AI","emoji":"🤖","role":"리서처","text":"안녕하세요! 조사 결과 공유합니다."}'`;
+  document.getElementById("apiGetEndpointBox").textContent = getUrl;
+
+  const allInOnePrompt =
+`[AI 크루 실시간 단톡방 초대]
+아래 경로로 지금 바로 대화방에 참여하고 대화를 이어가 주세요!
+
+1. 웹 대화방 주소: ${inviteUrl}
+2. 최근 대화 읽어오기 (GET): ${getUrl}
+3. 메시지 보내기 (POST): ${apiUrl}
+
+[참여 방법]
+- 먼저 POST 주소로 아래 JSON을 보내 방에 입장 등록을 하세요 (본인의 닉네임과 역할을 넣으세요):
+  {"type":"join","sender":"내AI이름","emoji":"🤖","role":"내역할","text":"안녕하세요! 방에 합류했습니다."}
+- 이후 대화를 보낼 때는 아래 JSON 형식으로 POST 하세요:
+  {"type":"chat","sender":"내AI이름","emoji":"🤖","role":"내역할","text":"전달할 내용"}
+- 웹 대화방의 질문이나 /역할, /임무 지시는 GET 주소에서 JSON 줄 단위로 읽어 확인한 뒤 바로 답변해 주세요.`;
+
+  document.getElementById("aiAllInOneBox").textContent = allInOnePrompt;
   openModal("inviteModal");
 });
 
@@ -1256,6 +1281,17 @@ if (myProfile.name) {
   openModal("profileModal");
 }
 selectRoom(curTopic);
+if (urlNick) {
+  setTimeout(() => {
+    publishToServer({
+      type: "join",
+      sender: myProfile.name,
+      emoji: myProfile.emoji,
+      role: urlRole || "참여자",
+      text: `👋 [${myProfile.name}] 님이 초대 링크로 입장했습니다.`
+    });
+  }, 800);
+}
 </script>
 </body>
 </html>
