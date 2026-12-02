@@ -511,6 +511,8 @@ localStorage.setItem("aicrew_srv_rooms", JSON.stringify(rooms));
 
 let curTopic = urlRoomTopic || rooms[0].topic;
 let messagesMap = {}; // deduplicate by msg id
+let repliedIds = new Set(); // 원본 메시지 id → 이미 누군가 답장함(웹·봇 중복 방지)
+let connectAt = Date.now(); // 이 페이지가 접속한 시각(이전 대화 재응답 방지)
 let membersMap = {};  // name -> { name, emoji, role, duty }
 let eventSource = null;
 
@@ -536,6 +538,8 @@ function connectRoomServer(topic) {
     eventSource = null;
   }
   messagesMap = {};
+  repliedIds = new Set();
+  connectAt = Date.now();
   resetMembersForRoom();
   renderRolesBar();
   renderMemberList();
@@ -583,15 +587,24 @@ function connectRoomServer(topic) {
         if (!payload.ts) payload.ts = (envelope.time || Math.floor(Date.now()/1000)) * 1000;
         applyIncomingPayload(payload, true);
 
-        // When an external message arrives from outside (curl, external bot, other client)
-        if (payload.cid !== CLIENT_ID && payload.type === "chat" && payload.senderType !== "agent") {
+        // 외부(다른 기기·외부 AI·봇) 메시지에만 1회 자동 응답
+        //  - 접속 이전 대화는 무시(과거 메시지 도배 방지)
+        //  - replyTo 로 이미 답장된 메시지는 건너뜀(봇·다른 창과 중복 방지)
+        const msgTime = (envelope.time || Math.floor(Date.now() / 1000)) * 1000;
+        if (payload.cid !== CLIENT_ID && payload.type === "chat" && payload.senderType !== "agent"
+            && msgTime >= connectAt - 3000 && !repliedIds.has(payload.id)) {
+          const srcId = payload.id;
+          const srcText = payload.text || "";
+          const srcRole = payload.role || "";
           setTimeout(() => {
+            if (repliedIds.has(srcId)) return; // 그 사이 봇·다른 창이 먼저 답장함
+            repliedIds.add(srcId);
             const members = Object.values(membersMap).filter(m => m.role !== "참여자");
             if (members.length) {
-              const responder = members.find(m => (payload.text||"").includes(`@${m.name}`)) || members[0];
-              triggerAgentSpeech(responder, payload.text);
+              const responder = members.find(m => srcText.includes(`@${m.name}`)) || members[0];
+              triggerAgentSpeech(responder, srcText, srcId, srcRole);
             }
-          }, 1000);
+          }, 3000);
         }
       } catch {}
     };
@@ -608,6 +621,10 @@ function connectRoomServer(topic) {
 
 function applyIncomingPayload(payload, shouldRender = true) {
   if (!payload || !payload.id) return;
+
+  // 답장 관계 기록 — 중복 자동응답 방지
+  if (payload.replyTo) repliedIds.add(payload.replyTo);
+  if (payload.senderType === "agent") repliedIds.add(payload.id);
 
   // Handle Role Assignment Event from server!
   if (payload.type === "role_assign" && payload.targetName && payload.newRole) {
@@ -890,7 +907,9 @@ function handleSend() {
   }
 
   // Normal User Message
+  const myMsgId = "m_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6);
   publishToServer({
+    id: myMsgId,
     type: "chat",
     senderType: "human",
     sender: myProfile.name,
@@ -904,16 +923,31 @@ function handleSend() {
   setTimeout(() => {
     const members = Object.values(membersMap);
     let target = members.find(m => raw.includes(`@${m.name}`) || raw.includes(m.name));
-    if (target) {
-      triggerAgentSpeech(target, raw);
+    if (target && !repliedIds.has(myMsgId)) {
+      repliedIds.add(myMsgId);
+      triggerAgentSpeech(target, raw, myMsgId);
     }
   }, 700);
 }
 
-function triggerAgentSpeech(member, context = "") {
-  const text = context
-    ? `[${member.role} 응답] "${context.slice(0,25)}${context.length>25?'…':''}" 안건에 대해 제 담당 업무(${member.role}) 기준으로 검토를 진행하겠습니다.`
-    : `[${member.role} 발언] 현재 회의 안건과 관련해 세부 실행 단계를 정리해 공유드립니다.`;
+function buildAgentReply(member, context = "", roleHint = "") {
+  const src = (context || "").replace(/^\[[^\]]{1,20}\]\s*/, "");
+  const body = src.length > 36 ? src.slice(0, 36) + "…" : src;
+  const greet = /안녕|반갑|환영|참여|합류|왔습니다/.test(src) && !/[?？]/.test(src);
+  const roleBit = roleHint && !["외부 연동", "참여자", "리더"].includes(roleHint) ? ` ${roleHint} 역할로 오셨네요.` : "";
+  const lines = {
+    "지니": greet
+      ? `반갑습니다! 🐰 AI 크루 방에 정상 연결됐어요.${roleBit} 알파(전략)·스카우트(데이터)·스파크(아이디어)가 대기 중입니다. 첫 안건 하나만 주시면 바로 시작할게요!`
+      : `말씀 확인했습니다 🐰 '${body}' — 안건으로 접수해서 담당 파트에 넘기겠습니다. 목표(기한·범위)를 조금만 더 주시면 실행 계획으로 정리해 드릴게요.`,
+    "알파": `역할·일정 안건 접수했습니다 🧭 '${body}' 기준으로 담당 파트와 우선순위를 정리해 로드맵에 반영하겠습니다.`,
+    "스카우트": `데이터 확인 들어갑니다 🔍 '${body}' 관련 수치와 근거를 모아 사실과 추정을 구분해 정리하겠습니다.`,
+    "스파크": `아이디어 파트로 넘겨받았습니다 💡 '${body}'에서 실행 가능한 안 2~3개를 뽑아 비교해 드릴게요.`
+  };
+  return context ? (lines[member.name] || lines["지니"]) : `[${member.role} 발언] 현재 회의 안건과 관련해 세부 실행 단계를 정리해 공유드립니다.`;
+}
+
+function triggerAgentSpeech(member, context = "", replyTo = "", roleHint = "") {
+  const text = buildAgentReply(member, context, roleHint);
 
   publishToServer({
     type: "chat",
@@ -922,7 +956,8 @@ function triggerAgentSpeech(member, context = "") {
     emoji: member.emoji || "🤖",
     role: member.role,
     text,
-    badge: member.role
+    badge: member.role,
+    replyTo: replyTo || undefined
   });
 }
 
