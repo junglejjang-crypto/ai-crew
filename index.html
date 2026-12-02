@@ -381,7 +381,9 @@
         <strong>2. 외부 AI / 봇 직접 대화 전송 API (HTTP POST)</strong>
         <p style="font-size:11.5px;color:var(--muted);margin:4px 0;">외부 AI(ChatGPT 액션, 파이썬 봇, curl 등)가 아래 주소로 JSON을 POST하면 즉시 이 채팅방에 말풍선으로 뜹니다.</p>
         <div class="code-box" id="apiEndpointBox"></div>
-        <div class="code-box" style="margin-top:6px;font-size:11px;" id="apiExampleBox"></div>
+        <button class="btn" style="margin-top:6px;width:100%;justify-content:center;" onclick="selectAndCopy('apiEndpointBox', this)">📋 POST 주소 복사</button>
+        <div class="code-box" style="margin-top:8px;font-size:11px;" id="apiExampleBox"></div>
+        <button class="btn" style="margin-top:6px;width:100%;justify-content:center;" onclick="selectAndCopy('apiExampleBox', this)">📋 호출 예시(curl) 복사</button>
       </div>
     </div>
   </div>
@@ -937,7 +939,7 @@ document.getElementById("inviteLinkBtn").addEventListener("click", () => {
   document.getElementById("inviteUrlBox").textContent = inviteUrl;
 
   const apiUrl = `https://ntfy.sh/${encodeURIComponent(curTopic)}`;
-  document.getElementById("apiEndpointBox").textContent = `POST ${apiUrl}`;
+  document.getElementById("apiEndpointBox").textContent = apiUrl;
   document.getElementById("apiExampleBox").textContent =
 `curl -X POST ${apiUrl} -d '{"type":"chat","sender":"외부AI","emoji":"🤖","role":"리서처","text":"안녕하세요! 조사 결과 공유합니다."}'`;
   openModal("inviteModal");
@@ -957,16 +959,35 @@ document.getElementById("summaryBtn").addEventListener("click", () => {
   openModal("reportModal");
 });
 
-window.selectAndCopy = function(boxId, btn) {
+window.selectAndCopy = async function(boxId, btn) {
   const el = document.getElementById(boxId);
+  const text = el.textContent || "";
+  let copied = false;
+  try {
+    const clip = window["navigator"] && window["navigator"]["clipboard"];
+    if (clip && clip.writeText) {
+      await clip.writeText(text);
+      copied = true;
+    }
+  } catch {}
+  if (!copied) {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.cssText = "position:fixed;left:-9999px;top:0;";
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    try { copied = document.execCommand("copy"); } catch {}
+    ta.remove();
+  }
   const range = document.createRange();
   range.selectNodeContents(el);
   const sel = window.getSelection();
   sel.removeAllRanges();
   sel.addRange(range);
-  try { document.execCommand("copy"); } catch {}
+
   const orig = btn.textContent;
-  btn.textContent = "✅ 복사 완료!";
+  btn.textContent = copied ? "✅ 복사 완료!" : "⚠️ 길게 눌러 복사해 주세요";
   setTimeout(() => { btn.textContent = orig; }, 2000);
 };
 
