@@ -334,7 +334,7 @@
     <div class="msg-stream" id="msgStream"></div>
 
     <div class="chat-input-area">
-      <textarea id="userMsgInput" class="chat-textarea" rows="1" placeholder="메시지 또는 명령어 입력 (예: /역할 @스카우트 시장조사관)"></textarea>
+      <textarea id="userMsgInput" class="chat-textarea" rows="1" placeholder="메시지 또는 명령어 입력 (예: /역할 @그록파트장 시장조사관)"></textarea>
       <button class="btn-send" id="sendBtn">전송</button>
     </div>
   </main>
@@ -478,10 +478,7 @@
 
 <script>
 const DEFAULT_AGENTS = [
-  { name: "지니", emoji: "🐰", role: "수석 비서", duty: "회의 진행, 일정 관리 및 종합 요약" },
-  { name: "알파", emoji: "🧭", role: "전략 기획관", duty: "단계별 로드맵 및 우선순위 기획" },
-  { name: "스카우트", emoji: "🔍", role: "데이터 분석관", duty: "시장 데이터 탐색 및 근거 제시" },
-  { name: "스파크", emoji: "💡", role: "아이디어 뱅크", duty: "차별화 발상 및 크리에이티브 제안" }
+  { name: "지니", emoji: "🐰", role: "수석 비서", duty: "회의 진행, 일정 관리 및 종합 요약" }
 ];
 
 // Client Identity
@@ -516,9 +513,9 @@ let connectAt = Date.now(); // 이 페이지가 접속한 시각(이전 대화 �
 let membersMap = {};  // name -> { name, emoji, role, duty }
 let eventSource = null;
 
-// Initialize Default Agents in Members Map
+// Initialize Default Agents in Members Map (v2: 안 부른 더미 봇 제거)
 function resetMembersForRoom() {
-  const saved = localStorage.getItem("aicrew_srv_members_" + curTopic);
+  const saved = localStorage.getItem("aicrew_srv_members_v2_" + curTopic);
   if (saved) {
     membersMap = JSON.parse(saved);
   } else {
@@ -528,7 +525,7 @@ function resetMembersForRoom() {
 }
 
 function saveMembers() {
-  localStorage.setItem("aicrew_srv_members_" + curTopic, JSON.stringify(membersMap));
+  localStorage.setItem("aicrew_srv_members_v2_" + curTopic, JSON.stringify(membersMap));
 }
 
 // Connect to Real-time Server (ntfy.sh SSE)
@@ -573,13 +570,20 @@ function connectRoomServer(topic) {
           payload = JSON.parse(envelope.message);
         } catch {
           // Plain text from external curl/app!
+          let extSender = envelope.title || "외부 봇";
+          let extText = envelope.message || "";
+          const tagMatch = extText.match(/^\[([^\]]{1,20})\]\s*/);
+          if (tagMatch && (!envelope.title || envelope.title === "외부 앱")) {
+            extSender = tagMatch[1];
+          }
           payload = {
             id: envelope.id,
             type: "chat",
-            sender: envelope.title || "외부 앱",
-            emoji: "🌐",
-            role: "외부 연동",
-            text: envelope.message,
+            senderType: "external",
+            sender: extSender,
+            emoji: "🤖",
+            role: "초대된 봇",
+            text: extText,
             ts: envelope.time * 1000
           };
         }
@@ -599,9 +603,8 @@ function connectRoomServer(topic) {
           setTimeout(() => {
             if (repliedIds.has(srcId)) return; // 그 사이 봇·다른 창이 먼저 답장함
             repliedIds.add(srcId);
-            const members = Object.values(membersMap).filter(m => m.role !== "참여자");
-            if (members.length) {
-              const responder = members.find(m => srcText.includes(`@${m.name}`)) || members[0];
+            const responder = membersMap["지니"] || Object.values(membersMap)[0];
+            if (responder) {
               triggerAgentSpeech(responder, srcText, srcId, srcRole);
             }
           }, 3000);
@@ -628,25 +631,30 @@ function applyIncomingPayload(payload, shouldRender = true) {
 
   // Handle Role Assignment Event from server!
   if (payload.type === "role_assign" && payload.targetName && payload.newRole) {
-    const existing = membersMap[payload.targetName] || { name: payload.targetName, emoji: "🤖" };
-    existing.role = payload.newRole;
-    if (payload.duty) existing.duty = payload.duty;
-    membersMap[payload.targetName] = existing;
-    saveMembers();
-    if (shouldRender) {
-      renderRolesBar();
-      renderMemberList();
+    if (payload.targetName !== "all" && payload.targetName !== "전체") {
+      const existing = membersMap[payload.targetName] || { name: payload.targetName, emoji: "🤖" };
+      existing.role = payload.newRole;
+      if (payload.duty) existing.duty = payload.duty;
+      membersMap[payload.targetName] = existing;
+      saveMembers();
+      if (shouldRender) {
+        renderRolesBar();
+        renderMemberList();
+      }
     }
   }
 
-  // Handle New Member Join Event
-  if (payload.type === "join" && payload.sender) {
-    if (!membersMap[payload.sender]) {
-      membersMap[payload.sender] = {
-        name: payload.sender,
-        emoji: payload.emoji || "👤",
-        role: payload.role || "참여자",
-        duty: "실시간 접속 참여자"
+  // Handle New Member Join or External Chat Event (초대된 봇/참여자 자동 인식)
+  const senderName = (payload.sender || "").trim();
+  const ignoreSenders = new Set(["시스템", "연동테스트", "all", "전체"]);
+  if ((payload.type === "join" || payload.type === "chat") && senderName && !ignoreSenders.has(senderName)) {
+    const isHuman = payload.senderType === "human";
+    if (!membersMap[senderName]) {
+      membersMap[senderName] = {
+        name: senderName,
+        emoji: payload.emoji || (isHuman ? "👤" : "🤖"),
+        role: payload.role || (isHuman ? "참여자" : "초대된 봇"),
+        duty: isHuman ? "실시간 접속 참여자" : "외부 연동 참여"
       };
       saveMembers();
       if (shouldRender) {
@@ -849,6 +857,13 @@ function selectRoom(topic) {
 // Role Assignment
 function assignRoleAndBroadcast(targetName, newRole, duty = "") {
   targetName = targetName.replace("@", "").trim();
+  if (targetName === "all" || targetName === "전체") {
+    publishToServer({
+      type: "system",
+      text: `📢 [전체 공지] '${newRole}' 임무가 전달되었습니다.${duty ? " (" + duty + ")" : ""}`
+    });
+    return;
+  }
   publishToServer({
     type: "role_assign",
     targetName,
@@ -857,18 +872,20 @@ function assignRoleAndBroadcast(targetName, newRole, duty = "") {
     text: `📢 [${targetName}] 님의 주 업무가 '${newRole}'(으)로 지정되었습니다!`
   });
 
-  setTimeout(() => {
-    const m = membersMap[targetName] || { name: targetName, emoji: "🤖" };
-    publishToServer({
-      type: "chat",
-      senderType: "agent",
-      sender: m.name,
-      emoji: m.emoji || "🤖",
-      role: newRole,
-      text: `네! 지금부터 [${newRole}] 업무를 전담하여 수행하겠습니다.`,
-      badge: "역할 인수 완료"
-    });
-  }, 600);
+  if (targetName === "지니") {
+    setTimeout(() => {
+      const m = membersMap[targetName] || { name: targetName, emoji: "🐰" };
+      publishToServer({
+        type: "chat",
+        senderType: "agent",
+        sender: m.name,
+        emoji: m.emoji || "🐰",
+        role: newRole,
+        text: `네! 지금부터 [${newRole}] 업무를 전담하여 수행하겠습니다.`,
+        badge: "역할 인수 완료"
+      });
+    }, 600);
+  }
 }
 
 // Handle Send & Commands
@@ -934,16 +951,19 @@ function buildAgentReply(member, context = "", roleHint = "") {
   const src = (context || "").replace(/^\[[^\]]{1,20}\]\s*/, "");
   const body = src.length > 36 ? src.slice(0, 36) + "…" : src;
   const greet = /안녕|반갑|환영|참여|합류|왔습니다/.test(src) && !/[?？]/.test(src);
-  const roleBit = roleHint && !["외부 연동", "참여자", "리더"].includes(roleHint) ? ` ${roleHint} 역할로 오셨네요.` : "";
-  const lines = {
-    "지니": greet
-      ? `반갑습니다! 🐰 AI 크루 방에 정상 연결됐어요.${roleBit} 알파(전략)·스카우트(데이터)·스파크(아이디어)가 대기 중입니다. 첫 안건 하나만 주시면 바로 시작할게요!`
-      : `말씀 확인했습니다 🐰 '${body}' — 안건으로 접수해서 담당 파트에 넘기겠습니다. 목표(기한·범위)를 조금만 더 주시면 실행 계획으로 정리해 드릴게요.`,
-    "알파": `역할·일정 안건 접수했습니다 🧭 '${body}' 기준으로 담당 파트와 우선순위를 정리해 로드맵에 반영하겠습니다.`,
-    "스카우트": `데이터 확인 들어갑니다 🔍 '${body}' 관련 수치와 근거를 모아 사실과 추정을 구분해 정리하겠습니다.`,
-    "스파크": `아이디어 파트로 넘겨받았습니다 💡 '${body}'에서 실행 가능한 안 2~3개를 뽑아 비교해 드릴게요.`
-  };
-  return context ? (lines[member.name] || lines["지니"]) : `[${member.role} 발언] 현재 회의 안건과 관련해 세부 실행 단계를 정리해 공유드립니다.`;
+  const whoCheck = /누구|참여자|인원|들어와|체크|깨어/.test(src);
+  const roleBit = roleHint && !["외부 연동", "참여자", "리더", "초대된 봇"].includes(roleHint) ? ` ${roleHint} 역할로 오셨네요.` : "";
+
+  if (whoCheck) {
+    const list = Object.values(membersMap).map(m => `${m.emoji || '🤖'} ${m.name}(${m.role || '참여'})`);
+    return `현재 방에 인식된 참여자는 총 ${list.length}명이에요: ${list.join(", ")}`;
+  }
+  if (greet) {
+    return `반갑습니다! 🐰 AI 크루 방에 정상 연결됐어요.${roleBit} 편하게 말씀이나 안건을 올려 주시면 바로 이어받겠습니다!`;
+  }
+  return context
+    ? `말씀 확인했습니다 🐰 '${body}' — 안건으로 접수했습니다. 필요한 내용이나 목표를 말씀해 주시면 바로 정리할게요.`
+    : `[${member.role} 발언] 현재 회의 안건과 관련해 세부 실행 단계를 정리해 공유드립니다.`;
 }
 
 function triggerAgentSpeech(member, context = "", replyTo = "", roleHint = "") {
