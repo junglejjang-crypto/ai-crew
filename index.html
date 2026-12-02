@@ -1034,7 +1034,17 @@ document.getElementById("roleForm").addEventListener("submit", e => {
   closeModal("roleModal");
 });
 
-document.getElementById("sendBtn").addEventListener("click", handleSend);
+// Textarea Auto-expand
+const userInp = document.getElementById("userMsgInput");
+userInp.addEventListener("input", () => {
+  userInp.style.height = "auto";
+  userInp.style.height = Math.min(userInp.scrollHeight, 120) + "px";
+});
+
+document.getElementById("sendBtn").addEventListener("click", () => {
+  handleSend();
+  userInp.style.height = "auto";
+});
 document.getElementById("userMsgInput").addEventListener("keydown", e => {
   if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleSend(); }
 });
