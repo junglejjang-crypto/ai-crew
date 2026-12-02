@@ -690,6 +690,15 @@ async function publishToServer(payload) {
   } catch {
     // Even if offline (e.g. inside sandboxed mini-app), local optimistic message remains
   }
+
+  // Cloudflare Worker relay for external automation (Cursor / 외부 AI 연동)
+  try {
+    fetch("https://aicrew-relay.junglejjang.workers.dev", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    }).catch(() => {});
+  } catch {}
 }
 
 function formatTime(ts) {
