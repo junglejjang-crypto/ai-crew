@@ -360,7 +360,7 @@
     <div class="msg-stream" id="msgStream"></div>
 
     <div class="chat-input-area">
-      <textarea id="userMsgInput" class="chat-textarea" rows="1" placeholder="메시지를 입력하세요 (Enter: 전송, Shift+Enter: 줄바꿈)"></textarea>
+      <textarea id="userMsgInput" class="chat-textarea" rows="1" placeholder="메시지를 입력하세요..."></textarea>
       <button class="btn-send" id="sendBtn">전송</button>
     </div>
   </main>
@@ -1015,24 +1015,30 @@ function handleSend() {
   });
   input.value = "";
 
-  // Trigger Mentioned Agent or Jinny (명령어 없이도 즉각 반응)
+  // Target Resolution:
+  // 1) 특정 AI를 @호출한 경우:
+  //    - 지니를 호출했으면 지니가 0.6초 내 응답
+  //    - 외부 AI(키링, 그록 등)를 호출했으면 웹페이지가 대리 발언하지 않고 실제 외부 AI가 응답하도록 대기!
+  // 2) @호출 없이 일반 대화를 입력한 경우:
+  //    - 항상 지니 1명만 단독으로 응답 (두 명씩 말하지 않음)
   setTimeout(() => {
     const members = Object.values(membersMap);
-    let target = members.find(m => raw.includes(`@${m.name}`) || raw.includes(m.name));
-    if (!target) {
-      target = membersMap["지니"] || DEFAULT_AGENTS[0];
-    }
-    if (target && !repliedIds.has(myMsgId)) {
-      repliedIds.add(myMsgId);
-      triggerAgentSpeech(target, raw, myMsgId);
+    let target = members.find(m => raw.includes(`@${m.name}`));
 
-      // 다른 AI 멤버가 있고 안건이나 질문일 경우 1.5초 뒤 보조 발언으로 크루 협업 느낌 조성
-      const otherAgents = members.filter(m => m.name !== target.name && m.role !== "참여자" && m.name !== myProfile.name);
-      if (otherAgents.length > 0 && (raw.length > 6 || /[?？]/.test(raw))) {
-        setTimeout(() => {
-          const second = otherAgents[Math.floor(Math.random() * otherAgents.length)];
-          triggerAgentSpeech(second, raw, myMsgId);
-        }, 1500);
+    if (target) {
+      if (target.name === "지니") {
+        if (!repliedIds.has(myMsgId)) {
+          repliedIds.add(myMsgId);
+          triggerAgentSpeech(target, raw, myMsgId);
+        }
+      }
+      // 외부 AI인 경우 웹페이지가 임의로 답하지 않고 실제 외부 AI의 POST 응답을 기다림
+    } else {
+      // @호출이 없을 때는 오직 지니만 1회 응답
+      const jinny = membersMap["지니"] || DEFAULT_AGENTS[0];
+      if (jinny && !repliedIds.has(myMsgId)) {
+        repliedIds.add(myMsgId);
+        triggerAgentSpeech(jinny, raw, myMsgId);
       }
     }
   }, 600);
