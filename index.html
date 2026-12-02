@@ -175,7 +175,8 @@
   .msg-body { display: flex; flex-direction: column; }
   .msg-row.me .msg-body { align-items: flex-end; }
   .msg-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; font-size: 12px; }
-  .msg-name { font-weight: 700; }
+  .msg-name { font-weight: 700; cursor: pointer; transition: color 0.15s; }
+  .msg-name:hover { color: var(--accent); text-decoration: underline; }
   .msg-role-tag { font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 999px; }
   .msg-time { color: var(--muted); font-size: 10.5px; }
   .msg-bubble {
@@ -550,9 +551,9 @@ let connectAt = Date.now(); // 이 페이지가 접속한 시각(이전 대화 �
 let membersMap = {};  // name -> { name, emoji, role, duty }
 let eventSource = null;
 
-// Initialize Default Agents in Members Map (v2: 안 부른 더미 봇 제거)
+// Initialize Default Agents in Members Map (v3: 더미·테스트 봇 완전 제거)
 function resetMembersForRoom() {
-  const saved = localStorage.getItem("aicrew_srv_members_v2_" + curTopic);
+  const saved = localStorage.getItem("aicrew_srv_members_v3_" + curTopic);
   if (saved) {
     membersMap = JSON.parse(saved);
   } else {
@@ -562,7 +563,7 @@ function resetMembersForRoom() {
 }
 
 function saveMembers() {
-  localStorage.setItem("aicrew_srv_members_v2_" + curTopic, JSON.stringify(membersMap));
+  localStorage.setItem("aicrew_srv_members_v3_" + curTopic, JSON.stringify(membersMap));
 }
 
 // Connect to Real-time Server (ntfy.sh SSE)
@@ -681,9 +682,9 @@ function applyIncomingPayload(payload, shouldRender = true) {
     }
   }
 
-  // Handle New Member Join or External Chat Event (초대된 봇/참여자 자동 인식)
+  // Handle New Member Join or External Chat Event (초대된 실제 봇/참여자만 인식, 더미·테스트 봇 제외)
   const senderName = (payload.sender || "").trim();
-  const ignoreSenders = new Set(["시스템", "연동테스트", "all", "전체"]);
+  const ignoreSenders = new Set(["시스템", "연동테스트", "테스트봇", "알파", "스카우트", "스파크", "all", "전체"]);
   if ((payload.type === "join" || payload.type === "chat") && senderName && !ignoreSenders.has(senderName)) {
     const isHuman = payload.senderType === "human";
     if (!membersMap[senderName]) {
@@ -779,7 +780,9 @@ function renderMessages() {
       head.className = "msg-head";
       const nameSpan = document.createElement("span");
       nameSpan.className = "msg-name";
+      nameSpan.title = "클릭해서 @호출 지시하기";
       nameSpan.textContent = m.sender || "익명";
+      nameSpan.onclick = () => mentionMember(m.sender || "");
       head.appendChild(nameSpan);
 
       if (m.role) {
@@ -854,6 +857,9 @@ function renderMemberList() {
     nRow.className = "member-name";
     const nTxt = document.createElement("span");
     nTxt.textContent = m.name;
+    nTxt.style.cursor = "pointer";
+    nTxt.title = "클릭해서 @호출 지시하기";
+    nTxt.onclick = () => { mentionMember(m.name); closeSidebar(); };
     const rBtn = document.createElement("button");
     rBtn.className = "btn";
     rBtn.style.cssText = "padding:2px 6px;font-size:10px;";
@@ -861,6 +867,19 @@ function renderMemberList() {
     rBtn.onclick = () => openRoleModal(m.name);
     nRow.appendChild(nTxt);
     nRow.appendChild(rBtn);
+    if (m.name !== "지니" && m.name !== myProfile.name) {
+      const delBtn = document.createElement("button");
+      delBtn.className = "btn";
+      delBtn.style.cssText = "padding:2px 6px;font-size:10px;color:var(--red);";
+      delBtn.textContent = "삭제";
+      delBtn.onclick = () => {
+        delete membersMap[m.name];
+        saveMembers();
+        renderRolesBar();
+        renderMemberList();
+      };
+      nRow.appendChild(delBtn);
+    }
 
     const rTxt = document.createElement("div");
     rTxt.className = "member-role";
@@ -878,13 +897,27 @@ function renderMemberList() {
   });
 }
 
+function mentionMember(name) {
+  if (!name) return;
+  const inp = document.getElementById("userMsgInput");
+  let val = inp.value;
+  // 기존 맨 앞 @닉네임 교체
+  val = val.replace(/^@\S+\s*/, "");
+  inp.value = `@${name} ${val}`;
+  inp.focus();
+  inp.setSelectionRange(inp.value.length, inp.value.length);
+  inp.style.height = "auto";
+  inp.style.height = Math.min(inp.scrollHeight, 140) + "px";
+}
+
 function renderRolesBar() {
   const bar = document.getElementById("rolesBar");
   bar.innerHTML = "";
   Object.values(membersMap).forEach(m => {
     const chip = document.createElement("button");
     chip.className = "role-tag-chip";
-    chip.onclick = () => insertCommand(`@${m.name} `);
+    chip.title = "클릭해서 @호출 지시하기";
+    chip.onclick = () => mentionMember(m.name);
     chip.textContent = `${m.emoji || '🤖'} ${m.name} (${m.role || '참여'})`;
     bar.appendChild(chip);
   });
