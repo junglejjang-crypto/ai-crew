@@ -207,19 +207,44 @@
 
   .chat-input-area {
     background: var(--card); border-top: 1px solid var(--line);
-    padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
-    display: flex; gap: 8px; align-items: flex-end; flex-shrink: 0;
+    padding: 12px 16px calc(14px + env(safe-area-inset-bottom));
+    display: flex; gap: 10px; align-items: flex-end; flex-shrink: 0;
   }
   .chat-textarea {
-    flex: 1; border: 1px solid var(--line); border-radius: 12px;
-    padding: 10px 12px; font-family: inherit; font-size: 13.5px;
-    background: var(--bg); color: var(--text); resize: none; max-height: 90px; outline: none;
+    flex: 1; border: 1.5px solid var(--line); border-radius: 14px;
+    padding: 12px 14px; font-family: inherit; font-size: 15px; line-height: 1.45;
+    background: var(--bg); color: var(--text); resize: none;
+    min-height: 48px; max-height: 140px; outline: none; box-sizing: border-box;
+    transition: border-color 0.15s, box-shadow 0.15s;
   }
-  .chat-textarea:focus { border-color: var(--accent); }
+  @media (prefers-color-scheme: dark) {
+    .chat-textarea {
+      background: #171b24;
+      border-color: #384254;
+      color: #ffffff;
+    }
+    .chat-textarea:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px rgba(69,147,252,0.25);
+    }
+    .chat-textarea::placeholder {
+      color: #8fa0b5;
+    }
+  }
+  .chat-textarea:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px rgba(49,130,246,0.2);
+  }
+  .chat-textarea::placeholder {
+    color: var(--muted);
+    opacity: 0.95;
+  }
   .btn-send {
-    background: var(--accent); color: #fff; border: none; border-radius: 12px;
-    padding: 10px 14px; font-weight: 800; font-size: 14px; cursor: pointer; height: 42px;
+    background: var(--accent); color: #fff; border: none; border-radius: 14px;
+    padding: 0 20px; font-weight: 800; font-size: 15px; cursor: pointer;
+    height: 48px; flex-shrink: 0; transition: filter 0.15s;
   }
+  .btn-send:hover { filter: brightness(1.1); }
 
   .modal-overlay {
     display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5);
@@ -334,7 +359,7 @@
     <div class="msg-stream" id="msgStream"></div>
 
     <div class="chat-input-area">
-      <textarea id="userMsgInput" class="chat-textarea" rows="1" placeholder="메시지 또는 명령어 입력 (예: /역할 @그록파트장 시장조사관)"></textarea>
+      <textarea id="userMsgInput" class="chat-textarea" rows="1" placeholder="메시지를 입력하세요 (Enter: 전송, Shift+Enter: 줄바꿈)"></textarea>
       <button class="btn-send" id="sendBtn">전송</button>
     </div>
   </main>
@@ -945,7 +970,7 @@ function handleSend() {
   });
   input.value = "";
 
-  // Trigger Mentioned Agent or Jinny
+  // Trigger Mentioned Agent or Jinny (명령어 없이도 즉각 반응)
   setTimeout(() => {
     const members = Object.values(membersMap);
     let target = members.find(m => raw.includes(`@${m.name}`) || raw.includes(m.name));
@@ -955,27 +980,51 @@ function handleSend() {
     if (target && !repliedIds.has(myMsgId)) {
       repliedIds.add(myMsgId);
       triggerAgentSpeech(target, raw, myMsgId);
+
+      // 다른 AI 멤버가 있고 안건이나 질문일 경우 1.5초 뒤 보조 발언으로 크루 협업 느낌 조성
+      const otherAgents = members.filter(m => m.name !== target.name && m.role !== "참여자" && m.name !== myProfile.name);
+      if (otherAgents.length > 0 && (raw.length > 6 || /[?？]/.test(raw))) {
+        setTimeout(() => {
+          const second = otherAgents[Math.floor(Math.random() * otherAgents.length)];
+          triggerAgentSpeech(second, raw, myMsgId);
+        }, 1500);
+      }
     }
-  }, 700);
+  }, 600);
 }
 
 function buildAgentReply(member, context = "", roleHint = "") {
+  const isJinny = member.name === "지니";
   const src = (context || "").replace(/^\[[^\]]{1,20}\]\s*/, "");
   const body = src.length > 36 ? src.slice(0, 36) + "…" : src;
-  const greet = /안녕|반갑|환영|참여|합류|왔습니다/.test(src) && !/[?？]/.test(src);
-  const whoCheck = /누구|참여자|인원|들어와|체크|깨어|접속|현황|보고/.test(src);
-  const roleBit = roleHint && !["외부 연동", "참여자", "리더", "초대된 봇"].includes(roleHint) ? ` ${roleHint} 역할로 오셨네요.` : "";
+  const greet = /안녕|반갑|환영|참여|합류|왔습니다|하이|hello/i.test(src) && !/[?？]/.test(src);
+  const whoCheck = /누구|참여자|인원|들어와|체크|깨어|접속|현황|출석/.test(src);
+  const aliveCheck = /보고\s*있|듣고\s*있|잘\s*보여|반응|살아\s*있/.test(src);
+  const isQuestion = /[?？]|어때|할까|어떻게|방법|의견/.test(src);
+  const roleBit = roleHint && !["외부 연동", "참여자", "리더", "초대된 봇"].includes(roleHint) ? ` (${roleHint})` : "";
 
   if (whoCheck) {
     const list = Object.values(membersMap).map(m => `${m.emoji || '🤖'} ${m.name}(${m.role || '참여'})`);
     return `현재 방에 인식된 참여자는 총 ${list.length}명이에요: ${list.join(", ")}`;
   }
-  if (greet) {
-    return `반갑습니다! 🐰 AI 크루 방에 정상 연결됐어요.${roleBit} 편하게 말씀이나 안건을 올려 주시면 바로 이어받겠습니다!`;
+  if (aliveCheck) {
+    return isJinny
+      ? `네, 대장님! 실시간으로 바로 보고 있습니다 🐰 명령어 없이도 편하게 말씀해 주시면 바로 이어받을게요.`
+      : `네! 저도 실시간으로 접속하여 대기 중입니다. 언제든 말씀해 주세요.`;
   }
-  return context
-    ? `말씀 확인했습니다 🐰 '${body}' — 안건으로 접수했습니다. 필요한 내용이나 목표를 말씀해 주시면 바로 정리할게요.`
-    : `[${member.role} 발언] 현재 회의 안건과 관련해 세부 실행 단계를 정리해 공유드립니다.`;
+  if (greet) {
+    return isJinny
+      ? `반갑습니다! 🐰 AI 크루 방에 정상 연결됐어요.${roleBit} 편하게 말씀이나 안건을 올려 주시면 바로 이어받겠습니다!`
+      : `안녕하세요! 저도 준비되었습니다. 함께 좋은 결과 만들어 봐요!`;
+  }
+  if (isQuestion) {
+    return isJinny
+      ? `대장님 질문 확인했습니다 🐰 '${body}' — 안건 검토해서 크루원들과 바로 방향 정리해 드릴게요!`
+      : `[${member.role || '크루'}] 질문하신 내용 검토해 보겠습니다. 관련 데이터와 아이디어를 보완해 드릴게요.`;
+  }
+  return isJinny
+    ? `말씀 확인했습니다 🐰 '${body}' — 안건으로 접수했습니다. 필요한 목표나 조건을 주시면 크루원들과 바로 정리할게요.`
+    : `[${member.role || '크루'}] 공유해 주신 내용 바탕으로 다음 실행 단계를 함께 준비하겠습니다.`;
 }
 
 function triggerAgentSpeech(member, context = "", replyTo = "", roleHint = "") {
@@ -1113,7 +1162,12 @@ document.getElementById("sendBtn").addEventListener("click", () => {
   userInp.style.height = "auto";
 });
 document.getElementById("userMsgInput").addEventListener("keydown", e => {
-  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleSend(); }
+  if (e.key === "Enter" && !e.shiftKey) {
+    if (e.isComposing) return; // 한글 조합 중 중복 전송 방지
+    e.preventDefault();
+    handleSend();
+    userInp.style.height = "auto";
+  }
 });
 
 // Profile Setup
