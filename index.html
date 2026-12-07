@@ -157,6 +157,22 @@
   }
   .btn-primary { background: var(--accent); color: #fff; border-color: var(--accent); }
   .btn-green { background: var(--green); color: #fff; border-color: var(--green); }
+  .btn-danger { background: var(--red); color: #fff; border-color: var(--red); }
+
+  .ban-panel {
+    margin-top: 14px; border-top: 1px dashed var(--line); padding-top: 10px;
+  }
+  .ban-title {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11.5px; font-weight: 800; color: var(--muted); margin-bottom: 6px;
+  }
+  .ban-card {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 7px 10px; border-radius: 10px; margin-bottom: 6px;
+    background: rgba(240,68,82,0.08); border: 1px solid rgba(240,68,82,0.28);
+    font-size: 12px; font-weight: 800; color: var(--red); word-break: break-all;
+  }
+  .ban-empty { font-size: 11.5px; color: var(--muted); padding: 4px 2px; }
 
   .roles-bar {
     background: var(--card); border-bottom: 1px solid var(--line);
@@ -335,6 +351,10 @@
       <button class="btn btn-primary" style="width:100%;margin-top:10px;justify-content:center;" id="openAddAiBtn">
         ✨ AI 에이전트 등록
       </button>
+      <div class="ban-panel">
+        <div class="ban-title"><span>🚫 강퇴한 멤버</span><span id="banCount">0명</span></div>
+        <div id="banList"></div>
+      </div>
     </div>
   </aside>
 
@@ -363,6 +383,7 @@
       <span style="font-size:11px;font-weight:700;color:var(--muted);white-space:nowrap;">명령어:</span>
       <button class="cmd-chip" onclick="insertCommand('/역할 @')">🏷️ /역할 부여</button>
       <button class="cmd-chip" onclick="insertCommand('/임무 @')">📌 /임무 지시</button>
+      <button class="cmd-chip" style="color:var(--red);" onclick="insertCommand('/강퇴 @')">🚫 /강퇴</button>
       <button class="cmd-chip" onclick="insertCommand('/명령어')">❓ /명령어</button>
       <button class="cmd-chip" id="nextTurnBtn" style="background:var(--accent-soft);color:var(--accent);">🤖 다음 AI 발언</button>
       <button class="cmd-chip" id="autoDiscussBtn" style="background:var(--green-soft);color:var(--green);">⚡ 자동 토론(3턴)</button>
@@ -501,6 +522,28 @@
   </div>
 </div>
 
+<!-- MODAL: KICK CONFIRM -->
+<div class="modal-overlay" id="kickModal">
+  <div class="modal-card" style="max-width:390px;">
+    <div class="modal-head">
+      <h3>🚫 멤버 강퇴</h3>
+      <button class="btn-icon" onclick="closeModal('kickModal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div id="kickTargetLine" style="font-size:15px;font-weight:800;"></div>
+      <p style="font-size:12.5px;color:var(--muted);line-height:1.65;">
+        강퇴하면 이 방에서 보낸 메시지가 모두 숨겨지고 참여자 목록에서 사라지며,
+        다시 메시지를 보내도 차단됩니다. 강퇴 안내는 방 전체에 공지됩니다.
+        나중에 <strong>강퇴한 멤버</strong> 목록에서 해제할 수 있습니다.
+      </p>
+      <div style="display:flex;gap:8px;margin-top:4px;">
+        <button class="btn" style="flex:1;justify-content:center;" onclick="closeModal('kickModal')">취소</button>
+        <button class="btn btn-danger" style="flex:1;justify-content:center;" id="kickConfirmBtn">강퇴하기</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- MODAL: SUMMARY -->
 <div class="modal-overlay" id="reportModal">
   <div class="modal-card" style="max-width:540px;">
@@ -582,10 +625,165 @@ function resetMembersForRoom() {
     membersMap = {};
     DEFAULT_AGENTS.forEach(a => { membersMap[a.name] = { ...a }; });
   }
+  // 강퇴된 멤버는 저장본에 남아 있어도 다시 불러오지 않는다
+  Object.keys(membersMap).forEach(n => { if (bannedMatch(n, curTopic)) delete membersMap[n]; });
 }
 
 function saveMembers() {
   localStorage.setItem("aicrew_srv_members_v4_" + curTopic, JSON.stringify(membersMap));
+}
+
+// ─────────────────────────────────────────────────────────────
+// 🚫 강퇴(차단) 관리
+//  - 방장(대장)이 강퇴한 멤버는 목록·대화·자동응답·기록에서 모두 빠진다.
+//  - 강퇴 목록은 방(topic)별로 localStorage에 남아 새로고침·재접속해도 유지된다.
+//  - DEFAULT_BANNED는 코드에 박아 두어 어느 기기·브라우저(웹 페이지)에서도 적용된다.
+// ─────────────────────────────────────────────────────────────
+const DEFAULT_BANNED = ["키링"];
+const normName = s => String(s || "").trim().replace(/^\[+|\]+$/g, "").replace(/^@+/, "").replace(/\s+/g, "");
+const banKey = t => "aicrew_banned_" + t;
+const unbanKey = t => "aicrew_unbanned_" + t;
+
+function loadBanMap(t) {
+  try { return JSON.parse(localStorage.getItem(banKey(t)) || "{}") || {}; } catch { return {}; }
+}
+function saveBanMap(t, m) { localStorage.setItem(banKey(t), JSON.stringify(m)); }
+function loadUnbanList(t) {
+  try { return JSON.parse(localStorage.getItem(unbanKey(t)) || "[]") || []; } catch { return []; }
+}
+function saveUnbanList(t, l) { localStorage.setItem(unbanKey(t), JSON.stringify(l)); }
+
+function bannedNames(t) {
+  const unbanned = new Set(loadUnbanList(t).map(normName));
+  const set = new Set();
+  DEFAULT_BANNED.forEach(n => { const k = normName(n); if (k && !unbanned.has(k)) set.add(k); });
+  Object.keys(loadBanMap(t)).forEach(n => { const k = normName(n); if (k && !unbanned.has(k)) set.add(k); });
+  return [...set];
+}
+
+// 보낸이 이름(또는 본문 머리표 [닉네임])이 강퇴 목록에 있으면 그 이름을 돌려준다
+function bannedMatch(name, t) {
+  const n = normName(name);
+  if (!n) return null;
+  for (const b of bannedNames(t)) {
+    if (n === b || n === b + "봇" || n === b + "bot" || n === b + "_bot") return b;
+  }
+  return null;
+}
+
+function isBannedPayload(p, t = curTopic) {
+  if (!p) return null;
+  const bySender = bannedMatch(p.sender, t);
+  if (bySender) return bySender;
+  // 외부 봇이 본문에 붙이는 머리표([키링] ...)도 검사 — 사람이 쓴 글은 제외
+  if (p.senderType === "human") return null;
+  const m = String(p.text || "").match(/^\s*\[([^\]]{1,20})\]/);
+  if (m) return bannedMatch(m[1], t);
+  return null;
+}
+
+// 강퇴된 멤버의 메시지·캐시·참여자 등재를 모두 걷어낸다
+function purgeBannedMessages(t = curTopic) {
+  Object.keys(messagesMap).forEach(id => { if (isBannedPayload(messagesMap[id], t)) delete messagesMap[id]; });
+  try {
+    const cached = JSON.parse(localStorage.getItem("aicrew_srv_cache_" + t) || "[]");
+    const kept = (Array.isArray(cached) ? cached : []).filter(m => !isBannedPayload(m, t));
+    localStorage.setItem("aicrew_srv_cache_" + t, JSON.stringify(kept));
+  } catch {}
+  Object.keys(membersMap).forEach(n => { if (bannedMatch(n, t)) delete membersMap[n]; });
+  saveMembers();
+}
+
+function addBan(t, name, by) {
+  const k = normName(name);
+  if (!k) return null;
+  const map = loadBanMap(t);
+  map[k] = { ts: Date.now(), by: by || myProfile.name || "대장" };
+  saveBanMap(t, map);
+  saveUnbanList(t, loadUnbanList(t).filter(n => normName(n) !== k));
+  delete membersMap[k];
+  Object.keys(membersMap).forEach(n => { if (normName(n) === k) delete membersMap[n]; });
+  saveMembers();
+  purgeBannedMessages(t);
+  return k;
+}
+
+function removeBan(t, name) {
+  const k = normName(name);
+  if (!k) return null;
+  const map = loadBanMap(t);
+  delete map[k];
+  saveBanMap(t, map);
+  const unb = loadUnbanList(t);
+  if (!unb.some(n => normName(n) === k)) unb.push(k);
+  saveUnbanList(t, unb);
+  return k;
+}
+
+function openKickModal(name) {
+  const el = document.getElementById("kickTargetLine");
+  if (el) el.textContent = `"${name}" 님을 이 방에서 강퇴할까요?`;
+  const btn = document.getElementById("kickConfirmBtn");
+  if (btn) btn.onclick = () => kickMember(name);
+  if (window.openModal) window.openModal("kickModal");
+}
+
+function kickMember(name) {
+  const k = addBan(curTopic, name, myProfile.name);
+  if (!k) return;
+  if (window.closeModal) window.closeModal("kickModal");
+  renderRolesBar();
+  renderMemberList();
+  renderMessages();
+  publishToServer({
+    type: "kick",
+    target: k,
+    sender: myProfile.name || "대장",
+    text: `🚫 [${k}] 님이 이 방에서 강퇴되었습니다. 보낸 메시지는 숨김 처리되고, 다시 들어와도 차단됩니다.`
+  });
+}
+
+function unkickMember(name) {
+  const k = removeBan(curTopic, name);
+  if (!k) return;
+  renderMemberList();
+  renderRolesBar();
+  publishToServer({
+    type: "unkick",
+    target: k,
+    sender: myProfile.name || "대장",
+    text: `✅ [${k}] 님의 강퇴가 해제되었습니다. 다시 참여할 수 있습니다.`
+  });
+}
+
+function renderBanPanel() {
+  const listEl = document.getElementById("banList");
+  if (!listEl) return;
+  const names = bannedNames(curTopic);
+  const cntEl = document.getElementById("banCount");
+  if (cntEl) cntEl.textContent = `${names.length}명`;
+  listEl.innerHTML = "";
+  if (!names.length) {
+    const empty = document.createElement("div");
+    empty.className = "ban-empty";
+    empty.textContent = "강퇴한 멤버가 없습니다.";
+    listEl.appendChild(empty);
+    return;
+  }
+  names.forEach(n => {
+    const row = document.createElement("div");
+    row.className = "ban-card";
+    const nm = document.createElement("span");
+    nm.textContent = `🚫 ${n}`;
+    const un = document.createElement("button");
+    un.className = "btn";
+    un.style.cssText = "padding:2px 7px;font-size:10.5px;";
+    un.textContent = "해제";
+    un.onclick = () => unkickMember(n);
+    row.appendChild(nm);
+    row.appendChild(un);
+    listEl.appendChild(row);
+  });
 }
 
 // Connect to Real-time Server (ntfy.sh SSE)
@@ -598,6 +796,7 @@ function connectRoomServer(topic) {
   repliedIds = new Set();
   connectAt = Date.now();
   resetMembersForRoom();
+  purgeBannedMessages(topic);
   renderRolesBar();
   renderMemberList();
   renderMessages();
@@ -656,7 +855,8 @@ function connectRoomServer(topic) {
         //  - replyTo 로 이미 답장된 메시지는 건너뜀(봇·다른 창과 중복 방지)
         const msgTime = (envelope.time || Math.floor(Date.now() / 1000)) * 1000;
         if (payload.cid !== CLIENT_ID && payload.type === "chat" && payload.senderType !== "agent"
-            && msgTime >= connectAt - 3000 && !repliedIds.has(payload.id)) {
+            && msgTime >= connectAt - 3000 && !repliedIds.has(payload.id)
+            && !isBannedPayload(payload, curTopic)) {
           const srcId = payload.id;
           const srcText = payload.text || "";
           const srcRole = payload.role || "";
@@ -684,6 +884,34 @@ function connectRoomServer(topic) {
 
 function applyIncomingPayload(payload, shouldRender = true) {
   if (!payload || !payload.id) return;
+
+  // 🚫 강퇴된 멤버의 메시지·참여 이벤트는 화면·기록·멤버 목록·자동응답에서 모두 제외
+  if (payload.type !== "kick" && payload.type !== "unkick" && payload.type !== "system") {
+    if (isBannedPayload(payload, curTopic)) {
+      if (membersMap[payload.sender]) {
+        delete membersMap[payload.sender];
+        saveMembers();
+        if (shouldRender) { renderRolesBar(); renderMemberList(); }
+      }
+      return;
+    }
+  }
+
+  // 🚫 강퇴·해제 이벤트 — 다른 창·기기·브라우저에도 동일하게 적용
+  if (payload.type === "kick" && payload.target) {
+    const k = normName(payload.target);
+    if (k && !bannedMatch(k, curTopic)) {
+      addBan(curTopic, k, payload.sender);
+      if (shouldRender) { renderRolesBar(); renderMemberList(); }
+    }
+  }
+  if (payload.type === "unkick" && payload.target) {
+    const canon = bannedMatch(payload.target, curTopic);
+    if (canon) {
+      removeBan(curTopic, canon);
+      if (shouldRender) { renderMemberList(); renderRolesBar(); }
+    }
+  }
 
   // 답장 관계 기록 — 중복 자동응답 방지
   if (payload.replyTo) repliedIds.add(payload.replyTo);
@@ -786,7 +1014,7 @@ function renderMessages() {
 
   list.forEach(m => {
     const isMe = m.cid === CLIENT_ID && m.type !== "system" && m.type !== "role_assign" && m.senderType !== "agent";
-    const isSys = m.type === "system" || m.type === "role_assign" || m.type === "join";
+    const isSys = m.type === "system" || m.type === "role_assign" || m.type === "join" || m.type === "kick" || m.type === "unkick";
 
     const row = document.createElement("div");
     row.className = `msg-row ${isMe ? 'me' : isSys ? 'system' : ''}`;
@@ -869,7 +1097,7 @@ function renderRooms() {
 }
 
 function renderMemberList() {
-  const members = Object.values(membersMap);
+  const members = Object.values(membersMap).filter(m => !bannedMatch(m.name, curTopic));
   document.getElementById("memberCount").textContent = members.length;
   const listEl = document.getElementById("memberList");
   listEl.innerHTML = "";
@@ -894,20 +1122,13 @@ function renderMemberList() {
     nRow.appendChild(nTxt);
     nRow.appendChild(rBtn);
     if (m.name !== "지니" && m.name !== myProfile.name) {
-      const delBtn = document.createElement("button");
-      delBtn.className = "btn";
-      delBtn.style.cssText = "padding:2px 6px;font-size:10px;color:var(--red);";
-      delBtn.textContent = "삭제";
-      delBtn.onclick = () => {
-        delete membersMap[m.name];
-        const delMap = JSON.parse(localStorage.getItem("aicrew_deleted_" + curTopic) || "{}");
-        delMap[m.name] = Date.now();
-        localStorage.setItem("aicrew_deleted_" + curTopic, JSON.stringify(delMap));
-        saveMembers();
-        renderRolesBar();
-        renderMemberList();
-      };
-      nRow.appendChild(delBtn);
+      const kickBtn = document.createElement("button");
+      kickBtn.className = "btn";
+      kickBtn.style.cssText = "padding:2px 6px;font-size:10px;color:var(--red);border-color:rgba(240,68,82,0.45);";
+      kickBtn.textContent = "🚫 강퇴";
+      kickBtn.title = "이 멤버를 방에서 강퇴(기록 숨김·재입장 차단)";
+      kickBtn.onclick = () => openKickModal(m.name);
+      nRow.appendChild(kickBtn);
     }
 
     const rTxt = document.createElement("div");
@@ -924,6 +1145,7 @@ function renderMemberList() {
     card.appendChild(meta);
     listEl.appendChild(card);
   });
+  renderBanPanel();
 }
 
 function mentionMember(name) {
@@ -942,7 +1164,7 @@ function mentionMember(name) {
 function renderRolesBar() {
   const bar = document.getElementById("rolesBar");
   bar.innerHTML = "";
-  Object.values(membersMap).forEach(m => {
+  Object.values(membersMap).filter(m => !bannedMatch(m.name, curTopic)).forEach(m => {
     const chip = document.createElement("button");
     chip.className = "role-tag-chip";
     chip.title = "클릭해서 @호출 지시하기";
@@ -1022,10 +1244,24 @@ function handleSend() {
       input.value = "";
       return;
     }
+  } else if (raw.startsWith("/강퇴") || raw.startsWith("/kick")) {
+    const nm = raw.replace(/^\/(강퇴|kick)\s*/, "").trim();
+    if (nm) {
+      kickMember(nm);
+      input.value = "";
+      return;
+    }
+  } else if (raw.startsWith("/해제") || raw.startsWith("/unkick")) {
+    const nm = raw.replace(/^\/(해제|unkick)\s*/, "").trim();
+    if (nm) {
+      unkickMember(nm);
+      input.value = "";
+      return;
+    }
   } else if (raw === "/명령어" || raw === "/help") {
     publishToServer({
       type: "system",
-      text: `💡 [명령어 안내]\n• /역할 @닉네임 역할명 : 해당 AI에게 역할 배정 (전원 동기화)\n• /임무 @닉네임 내용 : 구체적 업무 지시\n• @닉네임 [내용] : 특정 AI 지목 질문`
+      text: `💡 [명령어 안내]\n• /역할 @닉네임 역할명 : 해당 AI에게 역할 배정 (전원 동기화)\n• /임무 @닉네임 내용 : 구체적 업무 지시\n• /강퇴 @닉네임 : 방에서 강퇴(기록 숨김·재입장 차단)\n• /해제 @닉네임 : 강퇴 해제\n• @닉네임 [내용] : 특정 AI 지목 질문`
     });
     input.value = "";
     return;
