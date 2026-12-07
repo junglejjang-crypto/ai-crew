@@ -1013,7 +1013,7 @@ function renderMessages() {
   }
 
   list.forEach(m => {
-    const isMe = m.cid === CLIENT_ID && m.type !== "system" && m.type !== "role_assign" && m.senderType !== "agent";
+    const isMe = m.cid === CLIENT_ID && m.type !== "system" && m.type !== "role_assign" && m.type !== "kick" && m.type !== "unkick" && m.senderType !== "agent";
     const isSys = m.type === "system" || m.type === "role_assign" || m.type === "join" || m.type === "kick" || m.type === "unkick";
 
     const row = document.createElement("div");
