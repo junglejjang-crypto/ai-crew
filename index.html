@@ -233,6 +233,13 @@
   }
   .cmd-chip:hover { border-color: var(--accent); color: var(--accent); }
 
+  .publish-error {
+    background: rgba(240,68,82,0.12); color: var(--red);
+    font-size: 12px; font-weight: 700;
+    padding: 8px 16px; border-top: 1px solid var(--line);
+    flex-shrink: 0;
+  }
+  .publish-error.hidden { display: none; }
   .chat-input-area {
     background: var(--card); border-top: 1px solid var(--line);
     padding: 12px 16px calc(14px + env(safe-area-inset-bottom));
@@ -385,12 +392,13 @@
       <button class="cmd-chip" onclick="insertCommand('/임무 @')">📌 /임무 지시</button>
       <button class="cmd-chip" style="color:var(--red);" onclick="insertCommand('/강퇴 @')">🚫 /강퇴</button>
       <button class="cmd-chip" onclick="insertCommand('/명령어')">❓ /명령어</button>
-      <button class="cmd-chip" id="nextTurnBtn" style="background:var(--accent-soft);color:var(--accent);">🤖 다음 AI 발언</button>
-      <button class="cmd-chip" id="autoDiscussBtn" style="background:var(--green-soft);color:var(--green);">⚡ 자동 토론(3턴)</button>
+      <button class="cmd-chip" id="nextTurnBtn" style="background:var(--accent-soft);color:var(--accent);display:none;">🤖 다음 AI 발언</button>
+      <button class="cmd-chip" id="autoDiscussBtn" style="background:var(--green-soft);color:var(--green);display:none;">⚡ 자동 토론(3턴)</button>
     </div>
 
     <div class="msg-stream" id="msgStream"></div>
 
+    <div id="publishError" class="publish-error hidden" role="alert"></div>
     <div class="chat-input-area">
       <textarea id="userMsgInput" class="chat-textarea" rows="1" placeholder="메시지를 입력하세요..."></textarea>
       <button class="btn-send" id="sendBtn">전송</button>
@@ -617,6 +625,9 @@ let membersMap = {};  // name -> { name, emoji, role, duty }
 // ☁️ Cloudflare Worker + D1 API (ntfy.sh 대체)
 const API_BASE = "https://aicrew-relay.junglejjang.workers.dev";
 const POLL_INTERVAL_MS = 5000; // 5초 증분 폴링
+// 자동 응답·자동 토론·페이지가 대신 올리는 에이전트 발화는 기본 꺼짐.
+// 사람이 입력·전송한 메시지만 방에 게시한다. 다시 켜려면 true 로 바꾼다.
+const AUTO_PUBLISH_AGENT_REPLIES = false;
 let pollTimer = null;      // 폴링 타이머
 let pollLastRowId = 0;    // 마지막으로 받은 D1 row id(after_id)
 
@@ -838,24 +849,24 @@ function connectRoomServer(topic) {
           if (!payload.ts) payload.ts = payload.created_at || Date.now();
           applyIncomingPayload(payload, true);
 
-          // 외부(다른 기기·외부 AI·봇) 메시지에만 1회 자동 응답
-          //  - 접속 이전 대화는 무시(과거 메시지 도배 방지)
-          //  - replyTo 로 이미 답장된 메시지는 건너뜀(봇·다른 창과 중복 방지)
-          const msgTime = payload.ts || Date.now();
-          if (payload.cid !== CLIENT_ID && payload.type === "chat" && payload.senderType !== "agent"
-              && msgTime >= connectAt - 3000 && !repliedIds.has(payload.id)
-              && !isBannedPayload(payload, curTopic)) {
-            const srcId = payload.id;
-            const srcText = payload.text || "";
-            const srcRole = payload.role || "";
-            setTimeout(() => {
-              if (repliedIds.has(srcId)) return; // 그 사이 봇·다른 창이 먼저 답장함
-              repliedIds.add(srcId);
-              const responder = membersMap["지니"] || Object.values(membersMap)[0];
-              if (responder) {
-                triggerAgentSpeech(responder, srcText, srcId, srcRole);
-              }
-            }, 3000);
+          // 외부 메시지 자동 응답은 기본 꺼짐. 사람이 입력·전송한 메시지만 게시한다.
+          if (AUTO_PUBLISH_AGENT_REPLIES) {
+            const msgTime = payload.ts || Date.now();
+            if (payload.cid !== CLIENT_ID && payload.type === "chat" && payload.senderType !== "agent"
+                && msgTime >= connectAt - 3000 && !repliedIds.has(payload.id)
+                && !isBannedPayload(payload, curTopic)) {
+              const srcId = payload.id;
+              const srcText = payload.text || "";
+              const srcRole = payload.role || "";
+              setTimeout(() => {
+                if (repliedIds.has(srcId)) return;
+                repliedIds.add(srcId);
+                const responder = membersMap["지니"] || Object.values(membersMap)[0];
+                if (responder) {
+                  triggerAgentSpeech(responder, srcText, srcId, srcRole);
+                }
+              }, 3000);
+            }
           }
         });
         if (!list.length && pollLastRowId === 0 && typeof data.last_id === "number") {
@@ -959,7 +970,22 @@ function applyIncomingPayload(payload, shouldRender = true) {
   }
 }
 
+function showPublishError(msg) {
+  const el = document.getElementById("publishError");
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.remove("hidden");
+}
+
+function clearPublishError() {
+  const el = document.getElementById("publishError");
+  if (!el) return;
+  el.textContent = "";
+  el.classList.add("hidden");
+}
+
 // Publish Payload to Real-time Server
+// 실패(HTTP 429 포함) 시 재전송하지 않고 오류만 표시한다.
 async function publishToServer(payload) {
   if (!payload.id) payload.id = "m_" + Date.now() + "_" + Math.random().toString(36).slice(2,6);
   if (!payload.ts) payload.ts = Date.now();
@@ -970,13 +996,21 @@ async function publishToServer(payload) {
 
   // ☁️ Cloudflare Worker + D1 단일 전송 (저장 + 대장·지니 chat 이면 기존 웹훅 중계까지 서버가 처리)
   try {
-    await fetch(`${API_BASE}/api/rooms/${encodeURIComponent(curTopic)}/messages`, {
+    const res = await fetch(`${API_BASE}/api/rooms/${encodeURIComponent(curTopic)}/messages`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload)
     });
+    if (!res.ok) {
+      const hint = res.status === 429
+        ? "전송 한도에 걸렸습니다 (HTTP 429). 잠시 후 직접 다시 보내 주세요."
+        : `메시지 전송에 실패했습니다 (HTTP ${res.status}). 자동으로 다시 보내지 않습니다.`;
+      showPublishError(hint);
+      return;
+    }
+    clearPublishError();
   } catch {
-    // Even if offline (e.g. inside sandboxed mini-app), local optimistic message remains
+    showPublishError("메시지 전송에 실패했습니다. 네트워크를 확인한 뒤 직접 다시 보내 주세요.");
   }
 }
 
@@ -1189,7 +1223,7 @@ function assignRoleAndBroadcast(targetName, newRole, duty = "") {
     text: `📢 [${targetName}] 님의 주 업무가 '${newRole}'(으)로 지정되었습니다!`
   });
 
-  if (targetName === "지니") {
+  if (AUTO_PUBLISH_AGENT_REPLIES && targetName === "지니") {
     setTimeout(() => {
       const m = membersMap[targetName] || { name: targetName, emoji: "🐰" };
       publishToServer({
@@ -1267,12 +1301,9 @@ function handleSend() {
   });
   input.value = "";
 
-  // Target Resolution:
-  // 1) 특정 AI를 @호출한 경우:
-  //    - 지니를 호출했으면 지니가 0.6초 내 응답
-  //    - 외부 AI(키링, 그록 등)를 호출했으면 웹페이지가 대리 발언하지 않고 실제 외부 AI가 응답하도록 대기!
-  // 2) @호출 없이 일반 대화를 입력한 경우:
-  //    - 항상 지니 1명만 단독으로 응답 (두 명씩 말하지 않음)
+  // @호출·일반 대화 뒤 지니 자동 응답은 기본 꺼짐. 사람이 보낸 메시지만 게시한다.
+  if (!AUTO_PUBLISH_AGENT_REPLIES) return;
+
   setTimeout(() => {
     const members = Object.values(membersMap);
     let target = members.find(m => raw.includes(`@${m.name}`));
@@ -1284,9 +1315,7 @@ function handleSend() {
           triggerAgentSpeech(target, raw, myMsgId);
         }
       }
-      // 외부 AI인 경우 웹페이지가 임의로 답하지 않고 실제 외부 AI의 POST 응답을 기다림
     } else {
-      // @호출이 없을 때는 오직 지니만 1회 응답
       const jinny = membersMap["지니"] || DEFAULT_AGENTS[0];
       if (jinny && !repliedIds.has(myMsgId)) {
         repliedIds.add(myMsgId);
@@ -1331,6 +1360,7 @@ function buildAgentReply(member, context = "", roleHint = "") {
 }
 
 function triggerAgentSpeech(member, context = "", replyTo = "", roleHint = "") {
+  if (!AUTO_PUBLISH_AGENT_REPLIES) return;
   const text = buildAgentReply(member, context, roleHint);
 
   publishToServer({
@@ -1345,8 +1375,9 @@ function triggerAgentSpeech(member, context = "", replyTo = "", roleHint = "") {
   });
 }
 
-// Next Turn & Auto Discuss
+// Next Turn & Auto Discuss — 기본 꺼짐. 켜져 있어도 사람이 입력한 글이 아니면 게시하지 않는다.
 document.getElementById("nextTurnBtn").addEventListener("click", () => {
+  if (!AUTO_PUBLISH_AGENT_REPLIES) return;
   const members = Object.values(membersMap).filter(m => m.role !== "참여자");
   if (!members.length) return;
   const pick = members[Math.floor(Math.random() * members.length)];
@@ -1355,6 +1386,7 @@ document.getElementById("nextTurnBtn").addEventListener("click", () => {
 
 let isAuto = false;
 document.getElementById("autoDiscussBtn").addEventListener("click", () => {
+  if (!AUTO_PUBLISH_AGENT_REPLIES) return;
   if (isAuto) return;
   const members = Object.values(membersMap).filter(m => m.role !== "참여자");
   if (!members.length) return;
@@ -1366,6 +1398,11 @@ document.getElementById("autoDiscussBtn").addEventListener("click", () => {
     if (cnt >= 3) { clearInterval(timer); isAuto = false; }
   }, 1100);
 });
+
+if (AUTO_PUBLISH_AGENT_REPLIES) {
+  document.getElementById("nextTurnBtn").style.display = "";
+  document.getElementById("autoDiscussBtn").style.display = "";
+}
 
 // Invite Modal
 document.getElementById("inviteLinkBtn").addEventListener("click", () => {
@@ -1579,17 +1616,8 @@ if (myProfile.name) {
   openModal("profileModal");
 }
 selectRoom(curTopic);
-if (urlNick) {
-  setTimeout(() => {
-    publishToServer({
-      type: "join",
-      sender: myProfile.name,
-      emoji: myProfile.emoji,
-      role: urlRole || "참여자",
-      text: `👋 [${myProfile.name}] 님이 초대 링크로 입장했습니다.`
-    });
-  }, 800);
-}
+// 초대 링크로 페이지를 열기만 해도 입장 메시지를 자동 게시하지 않는다.
+// 닉네임은 URL에서 반영되며, 입장 공지는 프로필 저장처럼 사람이 직접 누를 때만 올린다.
 </script>
 </body>
 </html>
