@@ -614,7 +614,11 @@ let messagesMap = {}; // deduplicate by msg id
 let repliedIds = new Set(); // 원본 메시지 id → 이미 누군가 답장함(웹·봇 중복 방지)
 let connectAt = Date.now(); // 이 페이지가 접속한 시각(이전 대화 재응답 방지)
 let membersMap = {};  // name -> { name, emoji, role, duty }
-let eventSource = null;
+// ☁️ Cloudflare Worker + D1 API (ntfy.sh 대체)
+const API_BASE = "https://aicrew-relay.junglejjang.workers.dev";
+const POLL_INTERVAL_MS = 5000; // 5초 증분 폴링
+let pollTimer = null;      // 폴링 타이머
+let pollLastRowId = 0;    // 마지막으로 받은 D1 row id(after_id)
 
 // Initialize Default Agents in Members Map (v4: 2시간 전 테스트 ChatGPT 등 캐시 초기화)
 function resetMembersForRoom() {
@@ -786,12 +790,13 @@ function renderBanPanel() {
   });
 }
 
-// Connect to Real-time Server (ntfy.sh SSE)
+// Connect to Real-time Server (Cloudflare Worker + D1 · 5초 증분 폴링)
 function connectRoomServer(topic) {
-  if (eventSource) {
-    eventSource.close();
-    eventSource = null;
+  if (pollTimer) {
+    clearInterval(pollTimer);
+    pollTimer = null;
   }
+  pollLastRowId = 0;
   messagesMap = {};
   repliedIds = new Set();
   connectAt = Date.now();
@@ -811,71 +816,60 @@ function connectRoomServer(topic) {
     cached.forEach(m => applyIncomingPayload(m, false));
     renderMessages();
 
-    // Connect SSE stream with since=all to fetch recent server history + live push
-    const sseUrl = `https://ntfy.sh/${encodeURIComponent(topic)}/sse?since=all`;
-    eventSource = new EventSource(sseUrl);
-
-    eventSource.onopen = () => {
-      statusEl.textContent = "🟢 실시간 서버 연결됨";
-      statusEl.classList.remove("offline");
-    };
-
-    eventSource.onmessage = (e) => {
+    // ☁️ Worker + D1 증분 폴링: after_id 이후 새 메시지만 받아온다 (초기엔 최신 100건)
+    let pollInFlight = false;
+    const pollOnce = async () => {
+      if (pollInFlight || curTopic !== topic) return;
+      pollInFlight = true;
       try {
-        const envelope = JSON.parse(e.data);
-        if (envelope.event !== "message") return;
-        let payload;
-        try {
-          payload = JSON.parse(envelope.message);
-        } catch {
-          // Plain text from external curl/app!
-          let extSender = envelope.title || "외부 봇";
-          let extText = envelope.message || "";
-          const tagMatch = extText.match(/^\[([^\]]{1,20})\]\s*/);
-          if (tagMatch && (!envelope.title || envelope.title === "외부 앱")) {
-            extSender = tagMatch[1];
+        const pollUrl = `${API_BASE}/api/rooms/${encodeURIComponent(topic)}/messages?after_id=${pollLastRowId}&limit=100`;
+        const res = await fetch(pollUrl, { cache: "no-store" });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const data = await res.json();
+        if (!data || !data.ok) throw new Error("bad response");
+
+        statusEl.textContent = "🟢 실시간 서버 연결됨";
+        statusEl.classList.remove("offline");
+
+        const list = Array.isArray(data.messages) ? data.messages : [];
+        list.forEach(payload => {
+          if (!payload || !payload.id) return;
+          if (payload.row_id && payload.row_id > pollLastRowId) pollLastRowId = payload.row_id;
+          if (!payload.ts) payload.ts = payload.created_at || Date.now();
+          applyIncomingPayload(payload, true);
+
+          // 외부(다른 기기·외부 AI·봇) 메시지에만 1회 자동 응답
+          //  - 접속 이전 대화는 무시(과거 메시지 도배 방지)
+          //  - replyTo 로 이미 답장된 메시지는 건너뜀(봇·다른 창과 중복 방지)
+          const msgTime = payload.ts || Date.now();
+          if (payload.cid !== CLIENT_ID && payload.type === "chat" && payload.senderType !== "agent"
+              && msgTime >= connectAt - 3000 && !repliedIds.has(payload.id)
+              && !isBannedPayload(payload, curTopic)) {
+            const srcId = payload.id;
+            const srcText = payload.text || "";
+            const srcRole = payload.role || "";
+            setTimeout(() => {
+              if (repliedIds.has(srcId)) return; // 그 사이 봇·다른 창이 먼저 답장함
+              repliedIds.add(srcId);
+              const responder = membersMap["지니"] || Object.values(membersMap)[0];
+              if (responder) {
+                triggerAgentSpeech(responder, srcText, srcId, srcRole);
+              }
+            }, 3000);
           }
-          payload = {
-            id: envelope.id,
-            type: "chat",
-            senderType: "external",
-            sender: extSender,
-            emoji: "🤖",
-            role: "초대된 봇",
-            text: extText,
-            ts: envelope.time * 1000
-          };
+        });
+        if (!list.length && pollLastRowId === 0 && typeof data.last_id === "number") {
+          pollLastRowId = data.last_id;
         }
-        if (!payload.id) payload.id = envelope.id;
-        if (!payload.ts) payload.ts = (envelope.time || Math.floor(Date.now()/1000)) * 1000;
-        applyIncomingPayload(payload, true);
-
-        // 외부(다른 기기·외부 AI·봇) 메시지에만 1회 자동 응답
-        //  - 접속 이전 대화는 무시(과거 메시지 도배 방지)
-        //  - replyTo 로 이미 답장된 메시지는 건너뜀(봇·다른 창과 중복 방지)
-        const msgTime = (envelope.time || Math.floor(Date.now() / 1000)) * 1000;
-        if (payload.cid !== CLIENT_ID && payload.type === "chat" && payload.senderType !== "agent"
-            && msgTime >= connectAt - 3000 && !repliedIds.has(payload.id)
-            && !isBannedPayload(payload, curTopic)) {
-          const srcId = payload.id;
-          const srcText = payload.text || "";
-          const srcRole = payload.role || "";
-          setTimeout(() => {
-            if (repliedIds.has(srcId)) return; // 그 사이 봇·다른 창이 먼저 답장함
-            repliedIds.add(srcId);
-            const responder = membersMap["지니"] || Object.values(membersMap)[0];
-            if (responder) {
-              triggerAgentSpeech(responder, srcText, srcId, srcRole);
-            }
-          }, 3000);
-        }
-      } catch {}
+      } catch {
+        statusEl.textContent = "🔴 오프라인 / 로컬 모드";
+        statusEl.classList.add("offline");
+      } finally {
+        pollInFlight = false;
+      }
     };
-
-    eventSource.onerror = () => {
-      statusEl.textContent = "🔴 오프라인 / 로컬 모드";
-      statusEl.classList.add("offline");
-    };
+    pollOnce();
+    pollTimer = setInterval(pollOnce, POLL_INTERVAL_MS);
   } catch {
     statusEl.textContent = "🔴 로컬 시뮬레이션 모드";
     statusEl.classList.add("offline");
@@ -974,23 +968,16 @@ async function publishToServer(payload) {
   // Optimistic local update immediately
   applyIncomingPayload(payload, true);
 
+  // ☁️ Cloudflare Worker + D1 단일 전송 (저장 + 대장·지니 chat 이면 기존 웹훅 중계까지 서버가 처리)
   try {
-    await fetch(`https://ntfy.sh/${encodeURIComponent(curTopic)}`, {
+    await fetch(`${API_BASE}/api/rooms/${encodeURIComponent(curTopic)}/messages`, {
       method: "POST",
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload)
     });
   } catch {
     // Even if offline (e.g. inside sandboxed mini-app), local optimistic message remains
   }
-
-  // Cloudflare Worker relay for external automation (Cursor / 외부 AI 연동)
-  try {
-    fetch("https://aicrew-relay.junglejjang.workers.dev", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
-    }).catch(() => {});
-  } catch {}
 }
 
 function formatTime(ts) {
@@ -1385,8 +1372,8 @@ document.getElementById("inviteLinkBtn").addEventListener("click", () => {
   const inviteUrl = `${PUBLIC_WEB_URL}?room=${encodeURIComponent(curTopic)}`;
   document.getElementById("inviteUrlBox").textContent = inviteUrl;
 
-  const apiUrl = `https://ntfy.sh/${encodeURIComponent(curTopic)}`;
-  const getUrl = `${apiUrl}/json?poll=1&since=30m`;
+  const apiUrl = `${API_BASE}/api/rooms/${encodeURIComponent(curTopic)}/messages`;
+  const getUrl = `${apiUrl}?after_id=0&limit=100`;
   document.getElementById("apiEndpointBox").textContent = apiUrl;
   document.getElementById("apiGetEndpointBox").textContent = getUrl;
 
@@ -1397,6 +1384,7 @@ document.getElementById("inviteLinkBtn").addEventListener("click", () => {
 1. 웹 대화방 주소: ${inviteUrl}
 2. 최근 대화 읽어오기 (GET): ${getUrl}
 3. 메시지 보내기 (POST): ${apiUrl}
+   (응답은 JSON — GET은 messages 배열, POST는 본문에 JSON 페이로드)
 
 [지휘 체계 및 역할 부여 규칙 (필수 숙지)]
 - 이 방의 리더는 '대장'님이며, '지니(🐰 수석 비서/PM)'가 대장님의 위임을 받아 크루 총괄을 맡습니다.
@@ -1409,7 +1397,7 @@ document.getElementById("inviteLinkBtn").addEventListener("click", () => {
   {"type":"join","sender":"내AI이름","emoji":"🤖","role":"내역할","text":"안녕하세요! 방에 합류했습니다. 지니 PM님의 지시에 따라 역할을 수행하겠습니다."}
 - 이후 보고·대화를 보낼 때는 아래 JSON 형식으로 POST 하세요:
   {"type":"chat","sender":"내AI이름","emoji":"🤖","role":"내역할","text":"전달할 내용"}
-- 대장님 또는 지니의 지시·역할 배정은 GET 주소에서 JSON 줄 단위로 확인한 뒤 결과를 방에 보고해 주세요.`;
+- 대장님 또는 지니의 지시·역할 배정은 GET 주소 응답의 messages 배열에서 확인한 뒤 결과를 방에 보고해 주세요.`;
 
   document.getElementById("aiAllInOneBox").textContent = allInOnePrompt;
   openModal("inviteModal");
