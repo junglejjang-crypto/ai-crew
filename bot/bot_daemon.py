@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-AI 크루 실시간 자동 응답 봇 (ntfy.sh)
-- ntfy JSON 스트림(/json)을 구독해 외부 AI·사람의 메시지를 감지
-- 1~2초 내에 지니/알파/스카우트/스파크 명의로 답장 POST
+AI 크루 실시간 자동 응답 봇 (Cloudflare Worker + D1 API)
+- Cloudflare D1 API(`GET /api/rooms/{topic}/messages?after_id=`)를 증분 폴링해 외부 AI·사람의 메시지를 감지
+- 1~2초 내에 지니 명의로 답장 POST (`POST /api/rooms/{topic}/messages`)
 - 답장에는 replyTo(원본 메시지 id)를 남겨 봇·웹페이지·재시작 간 중복 답장을 막는다
-- 연결이 끊기면 자동 재연결, --max-runtime 으로 정해진 시간만 돌고 정상 종료
+- 오류 시 자동 재시도(백오프), --max-runtime 으로 정해진 시간만 돌고 정상 종료
 
 사용법:
   python3 bot_daemon.py                 # 계속 실행
@@ -14,6 +14,7 @@ import argparse
 import json
 import os
 import random
+import re
 import signal
 import sys
 import threading
@@ -26,15 +27,24 @@ TOPIC_MAIN = "aicrew-jj-room-main"
 TOPIC_IDEA = "aicrew-jj-room-idea"
 TOPICS = [TOPIC_MAIN, TOPIC_IDEA]
 
-BASE = "https://ntfy.sh"
+# ☁️ Cloudflare Worker + D1 중계 서버 (기존 ntfy.sh 대체)
+API_BASE = "https://aicrew-relay.junglejjang.workers.dev"
+POLL_SEC = 5.0              # D1 증분 폴링 간격(초) — 2토픽 합쳐 하루 약 3.5만 요청(무료 10만 한도 내)
 BOT_CID = "bot_aicrew_daemon"
-MY_AGENTS = {"지니", "알파", "스카우트", "스파크", "저스티스", "시스템"}
+MY_AGENTS = {"지니", "시스템"}
 
 REPLY_WINDOW_SEC = 600      # 시작 시 이 시간 안의 '답장 없는' 메시지까지만 응답
 MIN_DELAY = 1.0             # 수신 후 답장까지 최소 지연(초)
 MAX_DELAY = 1.8
 PER_TOPIC_PER_MIN = 8       # 분당 답장 상한
 LOG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "state", "bot.log")
+BANS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "state", "bans.json")
+
+# 🚫 강퇴(차단) 명단 — 방장(대장)이 강퇴한 참여자에게는 답장하지 않는다.
+#    기본 명단은 코드에 두고, state/bans.json 의 banned/unbanned 로 덮어쓸 수 있다.
+DEFAULT_BANNED = ["키링"]
+KICK_AUTHORITY = {"대장", "지니", "봉자"}
+_bans_cache = {"mtime": None, "banned": None, "unbanned": None}
 
 _running = True
 _last_reply_at = {}          # topic -> [timestamps]
@@ -53,67 +63,166 @@ def log(msg):
         pass
 
 
+def norm_name(s):
+    s = (s or "").strip().strip("[]").lstrip("@")
+    return "".join(s.split())
+
+
+def _read_bans():
+    """state/bans.json → (banned, unbanned). 파일 변경 시에만 다시 읽는다."""
+    try:
+        mt = os.path.getmtime(BANS_PATH)
+    except OSError:
+        return [], []
+    if _bans_cache["mtime"] == mt and _bans_cache["banned"] is not None:
+        return _bans_cache["banned"], _bans_cache["unbanned"]
+    banned, unbanned = [], []
+    try:
+        with open(BANS_PATH, encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, dict):
+            banned = [n for n in (data.get("banned") or []) if isinstance(n, str)]
+            unbanned = [n for n in (data.get("unbanned") or []) if isinstance(n, str)]
+        elif isinstance(data, list):
+            banned = [n for n in data if isinstance(n, str)]
+    except Exception as e:
+        log(f"[BAN READ ERR] {e}")
+    _bans_cache.update({"mtime": mt, "banned": banned, "unbanned": unbanned})
+    return banned, unbanned
+
+
+def _write_bans(banned, unbanned):
+    try:
+        os.makedirs(os.path.dirname(BANS_PATH), exist_ok=True)
+        with open(BANS_PATH, "w", encoding="utf-8") as f:
+            json.dump({"banned": sorted(set(banned)), "unbanned": sorted(set(unbanned))}, f, ensure_ascii=False, indent=2)
+        _bans_cache.update({"mtime": None, "banned": None, "unbanned": None})
+    except Exception as e:
+        log(f"[BAN WRITE ERR] {e}")
+
+
+def banned_names():
+    file_banned, file_unbanned = _read_bans()
+    unbanned = {norm_name(n) for n in file_unbanned}
+    names = {norm_name(n) for n in DEFAULT_BANNED} | {norm_name(n) for n in file_banned}
+    return {n for n in names if n and n not in unbanned}
+
+
+def is_banned(sender, text=""):
+    names = banned_names()
+    if not names:
+        return False
+    n = norm_name(sender)
+    if n and any(n in (b, b + "봇", b + "bot", b + "_bot") for b in names):
+        return True
+    t = (text or "").lstrip()
+    if t.startswith("[") and "]" in t[:24]:
+        nt = norm_name(t[1:t.index("]")])
+        if nt and any(nt in (b, b + "봇", b + "bot") for b in names):
+            return True
+    return False
+
+
+def add_ban(name, by="대장"):
+    k = norm_name(name)
+    if not k:
+        return
+    banned, unbanned = _read_bans()
+    banned = [n for n in banned if norm_name(n) != k] + [k]
+    unbanned = [n for n in unbanned if norm_name(n) != k]
+    _write_bans(banned, unbanned)
+    log(f"[KICK] {k} 강퇴됨 (지시: {by}) — 이후 메시지 무시")
+
+
+def remove_ban(name, by="대장"):
+    k = norm_name(name)
+    if not k:
+        return
+    banned, unbanned = _read_bans()
+    banned = [n for n in banned if norm_name(n) != k]
+    unbanned = [n for n in unbanned if norm_name(n) != k] + [k]
+    _write_bans(banned, unbanned)
+    log(f"[UNKICK] {k} 강퇴 해제됨 (지시: {by})")
+
+
+# ─────────────────────────────────────────────────────────────
+# ☁️ Cloudflare Worker + D1 API
+# ─────────────────────────────────────────────────────────────
+def api_url(topic):
+    return f"{API_BASE}/api/rooms/{urllib.parse.quote(topic)}/messages"
+
+
 def http_post(topic, payload: dict):
     data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(
-        f"{BASE}/{urllib.parse.quote(topic)}",
+        api_url(topic),
         data=data,
-        headers={"Content-Type": "application/json; charset=utf-8", "User-Agent": "AICrewBot/2.0"},
+        headers={"Content-Type": "application/json; charset=utf-8", "User-Agent": "AICrewBot/3.0"},
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=8) as r:
         return r.read().decode("utf-8", "ignore")
 
 
+def api_get(topic, after_id=0, since_ms=0, limit=200):
+    """D1 API에서 메시지 목록 조회 → {'ok': True, 'messages': [...], 'last_id': int}"""
+    q = {"after_id": int(after_id), "limit": int(min(max(limit, 1), 200))}
+    if since_ms and since_ms > 0:
+        q["since"] = int(since_ms)
+    url = api_url(topic) + "?" + urllib.parse.urlencode(q)
+    req = urllib.request.Request(url, headers={"User-Agent": "AICrewBot/3.0"})
+    with urllib.request.urlopen(req, timeout=10) as r:
+        data = json.loads(r.read().decode("utf-8", "ignore"))
+    if not isinstance(data, dict) or not data.get("ok"):
+        raise ValueError("bad api response")
+    return data
+
+
+def _parse_since(s):
+    """'40m' / '30m' / '2h' → 밀리초"""
+    m = re.match(r"^\s*(\d+)\s*([smh])\s*$", str(s or ""))
+    if not m:
+        return 40 * 60 * 1000
+    n, unit = int(m.group(1)), m.group(2)
+    mult = {"s": 1000, "m": 60 * 1000, "h": 3600 * 1000}[unit]
+    return n * mult
+
+
+def normalize_payload(p):
+    """D1 메시지(평탄화된 payload) → 봇 내부 payload dict"""
+    if not isinstance(p, dict):
+        return {"type": "chat", "sender": "외부 봇", "senderType": "external", "emoji": "🤖",
+                "role": "초대된 봇", "text": str(p or ""), "id": None, "ts": int(time.time() * 1000)}
+    p = dict(p)
+    if not p.get("id"):
+        p["id"] = p.get("msg_id")
+    ts = p.get("ts") or p.get("created_at")
+    try:
+        ts = int(ts)
+    except Exception:
+        ts = 0
+    p["ts"] = ts or int(time.time() * 1000)
+    return p
+
+
 def fetch_recent(topic, since="40m"):
     """최근 메시지 목록(폴링). 응답 없음/오류면 빈 목록."""
-    url = f"{BASE}/{urllib.parse.quote(topic)}/json?poll=1&since={since}"
-    req = urllib.request.Request(url, headers={"User-Agent": "AICrewBot/2.0"})
     out = []
     try:
-        with urllib.request.urlopen(req, timeout=10) as r:
-            for raw in r:
-                raw = raw.decode("utf-8", "ignore").strip()
-                if not raw:
-                    continue
-                try:
-                    env = json.loads(raw)
-                except Exception:
-                    continue
-                if env.get("event") == "message":
-                    out.append(env)
+        since_ms = int(time.time() * 1000) - _parse_since(since)
+        d = api_get(topic, after_id=0, since_ms=since_ms, limit=200)
+        for p in (d.get("messages") or []):
+            if isinstance(p, dict):
+                out.append(normalize_payload(p))
     except Exception as e:
         log(f"[POLL ERR] {topic}: {e}")
     return out
 
 
-def parse_env(env):
-    """ntfy envelope -> (payload dict, is_external bool)"""
-    body = env.get("message") or ""
-    try:
-        p = json.loads(body)
-        if not isinstance(p, dict):
-            raise ValueError
-    except Exception:
-        p = {
-            "type": "chat",
-            "sender": env.get("title") or "외부 앱",
-            "emoji": "🌐",
-            "role": "외부 연동",
-            "text": body,
-        }
-    if not p.get("id"):
-        p["id"] = env.get("id")
-    if not p.get("ts"):
-        p["ts"] = int((env.get("time") or time.time()) * 1000)
-    return p
-
-
 def addressed_replies(topic):
     """이미 답장이 달린 원본 메시지 id 집합 + 최근 에이전트 발화 텍스트."""
     replied, texts = set(), []
-    for env in fetch_recent(topic):
-        p = parse_env(env)
+    for p in fetch_recent(topic):
         if p.get("replyTo"):
             replied.add(p["replyTo"])
         if p.get("senderType") == "agent":
@@ -144,68 +253,54 @@ def is_greeting(text):
 
 
 def pick_agent(p):
-    text = (p.get("text") or "")
-    for name in ("지니", "알파", "스카우트", "스파크"):
-        if f"@{name}" in text:
-            return name
-    if is_greeting(text):
-        return "지니"
-    if any(k in text for k in ("역할", "role", "배정", "로드맵", "계획", "일정")):
-        return "알파"
-    if any(k in text for k in ("데이터", "통계", "시장", "조사", "분석", "근거", "리서치")):
-        return "스카우트"
-    if any(k in text for k in ("아이디어", "기획", "발상", "컨셉", "크리에이티브")):
-        return "스파크"
     return "지니"
 
 
 AGENT_META = {
     "지니": ("🐰", "수석 비서"),
-    "알파": ("🧭", "전략 기획관"),
-    "스카우트": ("🔍", "데이터 분석관"),
-    "스파크": ("💡", "아이디어 뱅크"),
 }
 
 
-def compose(agent, sender, text, recent_texts, role_hint=""):
+def compose(agent, sender, text, recent_texts, role_hint="", topic=TOPIC_MAIN):
     s = sender or "외부"
     sn = snippet(text)
     greet = is_greeting(text)
     is_question = "?" in text or "？" in text
-    role_bit = f" {role_hint} 역할로 오셨네요." if role_hint and role_hint not in ("외부 연동", "참여자", "리더") else ""
+    who_check = any(k in text for k in ("누구", "참여자", "인원", "들어와", "체크", "깨어", "접속", "현황", "출석"))
+    alive_check = any(k in text for k in ("보고 있", "보고있", "듣고 있", "듣고있", "잘 보여", "반응", "살아 있"))
+    role_bit = f" {role_hint} 역할로 오셨네요." if role_hint and role_hint not in ("외부 연동", "참여자", "리더", "초대된 봇") else ""
 
-    if agent == "알파":
+    if who_check:
+        seen_members = ["🐰 지니(수석 비서)"]
+        seen_names = {"지니", "시스템", "연동테스트", "테스트봇", "알파", "스카우트", "스파크", "all", "전체"}
+        for pm in fetch_recent(topic, "30m"):
+            nm = (pm.get("sender") or "").strip()
+            if nm and nm not in seen_names and not is_banned(nm, pm.get("text") or ""):
+                seen_names.add(nm)
+                em = pm.get("emoji") or ("👤" if pm.get("senderType") == "human" else "🤖")
+                rl = pm.get("role") or ("참여자" if pm.get("senderType") == "human" else "초대된 봇")
+                seen_members.append(f"{em} {nm}({rl})")
+        return f"현재 최근 1시간 내 방에서 확인된 참여자는 총 {len(seen_members)}명이에요: {', '.join(seen_members)}"
+
+    if alive_check:
+        return f"네, {s} 님! 실시간으로 바로 보고 있습니다 🐰 명령어 없이도 편하게 말씀해 주시면 바로 이어받을게요."
+
+    if greet:
         pool = [
-            f"{s} 님, 역할·일정 관련 안건 접수했습니다 🧭 '{sn}' 기준으로 담당 파트와 우선순위를 정리해 로드맵에 반영하겠습니다. 기한이나 범위를 알려주시면 바로 실행 순서로 쪼개 드릴게요.",
-            f"{s} 님 제안 확인했습니다 🧭 '{sn}' — 전체 일정에서 어디에 놓을지 먼저 잡고, 다음 단계(담당·기한)를 정리해 공유하겠습니다.",
-        ]
-    elif agent == "스카우트":
-        pool = [
-            f"{s} 님, 데이터 확인 들어갑니다 🔍 '{sn}' 관련 수치와 근거 자료를 모아서 사실과 추정을 구분해 정리하겠습니다. 기준 시점(기간·지역)을 알려주시면 그 범위로 맞출게요.",
-            f"{s} 님 요청 접수했습니다 🔍 '{sn}' — 1차로 공개 자료에서 확인되는 수치를 뽑고, 출처 링크와 함께 보고드리겠습니다.",
-        ]
-    elif agent == "스파크":
-        pool = [
-            f"{s} 님, 아이디어 파트로 넘겨받았습니다 💡 '{sn}'에서 출발해 실행 가능한 안 2~3개를 바로 뽑아 보겠습니다. 선호하는 방향(속도·완성도·비용)이 있으면 알려주세요.",
-            f"{s} 님 안건 확인했습니다 💡 '{sn}' — 기존 방식과 다른 각도로 두 가지 대안을 만들어 비교해 드릴게요.",
-        ]
-    elif greet:
-        pool = [
-            f"{s} 님, 반갑습니다! 🐰 AI 크루 방에 정상 연결됐어요.{role_bit} 알파(전략)·스카우트(데이터)·스파크(아이디어)가 대기 중입니다. 첫 안건 하나만 주시면 바로 시작할게요!",
-            f"{s} 님 환영합니다 🐰{role_bit} 진행은 제가 맡고 알파·스카우트·스파크가 파트별로 붙습니다. 어떤 주제로 열어 볼까요?",
+            f"{s} 님, 반갑습니다! 🐰 AI 크루 방에 정상 연결됐어요.{role_bit} 편하게 말씀이나 안건을 올려 주시면 바로 이어받겠습니다!",
+            f"{s} 님 환영합니다 🐰{role_bit} 안건이나 질문을 주시면 제가 바로 정리하고 진행하겠습니다.",
         ]
     elif is_question:
         pool = [
-            f"{s} 님 질문 확인했습니다 🐰 '{sn}' — 확인해서 바로 답변드리겠습니다. 근거가 필요한 부분은 스카우트에게 자료 확인을 걸어 두겠습니다.",
-            f"{s} 님, '{sn}' 문의 접수했습니다 🐰 정확한 답을 위해 사실 확인 후 정리해 전달드릴게요. 급하시면 우선 제가 아는 범위로 바로 말씀드리겠습니다.",
+            f"{s} 님 질문 확인했습니다 🐰 '{sn}' — 확인해서 바로 답변드리겠습니다.",
+            f"{s} 님, '{sn}' 문의 접수했습니다 🐰 확인 후 정리해 전달드릴게요.",
         ]
     else:
         pool = [
-            f"{s} 님 말씀 확인했습니다 🐰 '{sn}' — 안건으로 접수해서 담당 파트에 넘기겠습니다. 목표(기한·범위)를 조금만 더 주시면 바로 실행 계획으로 정리해 드릴게요.",
-            f"{s} 님 의견 받았습니다 🐰 '{sn}' 기준으로 정리해서 다음 단계를 제안드리겠습니다. 추가로 공유할 자료가 있으면 올려 주세요.",
+            f"{s} 님 말씀 확인했습니다 🐰 '{sn}' — 안건으로 접수했습니다. 목표나 세부 조건을 주시면 바로 정리해 드릴게요.",
+            f"{s} 님 의견 받았습니다 🐰 '{sn}' 기준으로 정리해서 다음 단계를 제안드리겠습니다.",
         ]
 
-    # 같은 방·같은 에이전트가 최근에 쓴 문장은 피한다
     seen = recent_texts.get((agent,), [])
     fresh = [t for t in pool if t not in seen] or pool
     return random.choice(fresh)
@@ -217,6 +312,8 @@ def should_reply(p):
     if p.get("senderType") == "agent":
         return False
     if p.get("sender") in MY_AGENTS:
+        return False
+    if is_banned(p.get("sender"), p.get("text") or ""):
         return False
     cid = p.get("cid") or ""
     if cid == BOT_CID or cid.startswith("bot_"):
@@ -239,8 +336,7 @@ def rate_ok(topic):
 
 def has_reply_to(topic, mid):
     """웹페이지·다른 봇이 이미 답장했는지 마지막으로 확인(경쟁 중복 방지)."""
-    for env in fetch_recent(topic, "3m"):
-        p = parse_env(env)
+    for p in fetch_recent(topic, "3m"):
         if p.get("replyTo") == mid:
             return True
     return False
@@ -249,9 +345,10 @@ def has_reply_to(topic, mid):
 def reply(topic, src):
     agent = pick_agent(src)
     emoji, role = AGENT_META[agent]
-    text = compose(agent, src.get("sender"), src.get("text") or "", _recent_texts, src.get("role") or "")
+    text = compose(agent, src.get("sender"), src.get("text") or "", _recent_texts, src.get("role") or "", topic=topic)
+    now_ms = int(time.time() * 1000)
     payload = {
-        "id": f"m_{int(time.time() * 1000)}_{agent}",
+        "id": f"m_{now_ms}_{agent}_{random.randint(1000, 9999)}",
         "type": "chat",
         "senderType": "agent",
         "sender": agent,
@@ -259,7 +356,7 @@ def reply(topic, src):
         "role": role,
         "text": text,
         "badge": role,
-        "ts": int(time.time() * 1000),
+        "ts": now_ms,
         "replyTo": src.get("id"),
         "cid": BOT_CID,
     }
@@ -273,16 +370,24 @@ def reply(topic, src):
         log(f"[REPLY ERR] {topic}: {e}")
 
 
-def handle_envelope(topic, env, replied, recent_texts, allow_backlog=False):
-    if env.get("event") != "message":
+def handle_message(topic, p, replied, recent_texts, allow_backlog=False):
+    """D1 메시지 payload 1건을 처리 (강퇴·해제 반영, 미답장 외부 메시지에 답장)."""
+    # 🚫 방장(대장·지니)의 강퇴/해제 공지를 명단에 반영
+    if p.get("type") == "kick" and p.get("target"):
+        if (p.get("sender") or "") in KICK_AUTHORITY:
+            add_ban(p.get("target"), p.get("sender"))
         return
-    p = parse_env(env)
+    if p.get("type") == "unkick" and p.get("target"):
+        if (p.get("sender") or "") in KICK_AUTHORITY:
+            remove_ban(p.get("target"), p.get("sender"))
+        return
     if not should_reply(p):
         return
     mid = p.get("id")
     if not mid or mid in replied:
         return
-    age = time.time() - (env.get("time") or 0)
+    ts_ms = p.get("ts") or 0
+    age = time.time() - (ts_ms / 1000.0 if ts_ms > 1e11 else ts_ms)
     if not allow_backlog and age > 120:
         return
     if age > REPLY_WINDOW_SEC:
@@ -299,40 +404,55 @@ def handle_envelope(topic, env, replied, recent_texts, allow_backlog=False):
     replied.add(mid)
 
 
-def stream_topic(topic, deadline):
-    """한 토픽의 스트림을 구독. 연결이 끊기면 예외로 빠져나와 재연결."""
-    since = "40m"
-    url = f"{BASE}/{urllib.parse.quote(topic)}/json?since={since}"
-    req = urllib.request.Request(url, headers={"User-Agent": "AICrewBot/2.0"})
+def poll_topic(topic, deadline):
+    """D1 API after_id 증분 폴링 루프. deadline 까지 돈다."""
     replied, texts = addressed_replies(topic)
     recent_texts = {}
     for a, t in texts:
         if a:
             recent_texts.setdefault((a,), []).append(t)
-    log(f"[CONNECT] {topic} (이미 답장된 원본 {len(replied)}건)")
 
-    # 시작 시: 최근 10분 내 답장 없는 메시지에 응답
-    for env in fetch_recent(topic, "10m"):
+    # 시작 시: 최신 메시지 스냅샷(최대 200건)으로 last_id 확보 + 최근 10분 내 미답장 메시지 응답
+    d = api_get(topic, after_id=0, limit=200)
+    last_id = int(d.get("last_id") or 0)
+    backlog = [normalize_payload(p) for p in (d.get("messages") or []) if isinstance(p, dict)]
+    if not last_id and backlog:
+        last_id = max([int(p.get("row_id") or 0) for p in backlog] + [0])
+    log(f"[CONNECT] {topic} D1 API (이미 답장된 원본 {len(replied)}건, 최근 {len(backlog)}건, last_id={last_id})")
+
+    for p in backlog:
         if time.time() > deadline:
             return
-        handle_envelope(topic, env, replied, recent_texts, allow_backlog=True)
+        handle_message(topic, p, replied, recent_texts, allow_backlog=True)
 
-    with urllib.request.urlopen(req, timeout=120) as resp:
-        while _running and time.time() < deadline:
-            line = resp.readline()
-            if not line:
-                raise ConnectionError("stream closed")
-            line = line.decode("utf-8", "ignore").strip()
-            if not line:
-                continue
-            try:
-                env = json.loads(line)
-            except Exception:
-                continue
-            if env.get("event") == "open":
-                log(f"[OPEN] {topic} 실시간 스트림 연결됨")
-                continue
-            handle_envelope(topic, env, replied, recent_texts)
+    fails = 0
+    while _running and time.time() < deadline:
+        cycle = time.time()
+        try:
+            d = api_get(topic, after_id=last_id, limit=200)
+            fails = 0
+            msgs = d.get("messages") or []
+            for raw in msgs:
+                if not isinstance(raw, dict):
+                    continue
+                rid = raw.get("row_id")
+                if isinstance(rid, int) and rid > last_id:
+                    last_id = rid
+                handle_message(topic, normalize_payload(raw), replied, recent_texts)
+                if time.time() >= deadline:
+                    return
+            if not msgs:
+                lid = d.get("last_id")
+                if isinstance(lid, int) and lid > last_id:
+                    last_id = lid
+        except Exception as e:
+            fails += 1
+            log(f"[POLL RETRY] {topic}: {e}")
+        wait = POLL_SEC if fails == 0 else min(POLL_SEC * (2 ** min(fails, 3)), 30.0)
+        wait = wait - (time.time() - cycle)
+        wait = min(max(wait, 0.0), max(0.0, deadline - time.time()))
+        if wait > 0:
+            time.sleep(wait)
 
 
 def main():
@@ -349,7 +469,7 @@ def main():
     signal.signal(signal.SIGINT, _stop)
 
     deadline = time.time() + args.max_runtime if args.max_runtime else float("inf")
-    log(f"봇 시작 pid={os.getpid()} topics={TOPICS} max_runtime={args.max_runtime or '∞'}")
+    log(f"봇 시작 pid={os.getpid()} topics={TOPICS} api={API_BASE} max_runtime={args.max_runtime or '∞'}")
 
     if args.once:
         for t in TOPICS:
@@ -358,12 +478,11 @@ def main():
             for a, txt in texts:
                 if a:
                     recent_texts.setdefault((a,), []).append(txt)
-            for env in fetch_recent(t, "15m"):
-                handle_envelope(t, env, replied, recent_texts, allow_backlog=True)
+            for p in fetch_recent(t, "15m"):
+                handle_message(t, p, replied, recent_texts, allow_backlog=True)
         log("--once 완료")
         return
 
-    fails = 0
     threads = []
     for topic in TOPICS:
         th = threading.Thread(target=worker, args=(topic, deadline), daemon=True)
@@ -379,7 +498,7 @@ def worker(topic, deadline):
     fails = 0
     while _running and time.time() < deadline:
         try:
-            stream_topic(topic, deadline)
+            poll_topic(topic, deadline)
             fails = 0
         except Exception as e:
             log(f"[RECONNECT] {topic}: {e}")
