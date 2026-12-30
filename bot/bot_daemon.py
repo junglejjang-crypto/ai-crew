@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """
-AI 크루 실시간 자동 응답 봇 (Cloudflare Worker + D1 API)
-- Cloudflare D1 API(`GET /api/rooms/{topic}/messages?after_id=`)를 증분 폴링해 외부 AI·사람의 메시지를 감지
-- 1~2초 내에 지니 명의로 답장 POST (`POST /api/rooms/{topic}/messages`)
+AI 크루 실시간 봇 (Cloudflare Worker + D1 API)
+- Cloudflare D1 API(`GET /api/rooms/{topic}/messages?after_id=`)를 증분 폴링해 메시지를 읽는다
+- 자동 응답(지니 명의 답장 POST)은 기본 꺼짐. --auto-reply 또는 AICREW_AUTO_REPLY=1 일 때만 게시
 - 답장에는 replyTo(원본 메시지 id)를 남겨 봇·웹페이지·재시작 간 중복 답장을 막는다
-- 오류 시 자동 재시도(백오프), --max-runtime 으로 정해진 시간만 돌고 정상 종료
+- 읽기(GET) 오류는 백오프로 다시 시도할 수 있다. 답장 POST 실패(HTTP 429 포함)는 재전송하지 않고 로그만 남긴다
+- --max-runtime 으로 정해진 시간만 돌고 정상 종료
 
 사용법:
-  python3 bot_daemon.py                 # 계속 실행
+  python3 bot_daemon.py                 # 계속 실행(자동 응답 꺼짐)
+  python3 bot_daemon.py --auto-reply    # 자동 응답을 켠 채로 실행
   python3 bot_daemon.py --max-runtime 21000   # 5시간 50분 뒤 정상 종료(크론 재기동용)
 """
 import argparse
@@ -32,6 +34,8 @@ API_BASE = "https://aicrew-relay.junglejjang.workers.dev"
 POLL_SEC = 5.0              # D1 증분 폴링 간격(초) — 2토픽 합쳐 하루 약 3.5만 요청(무료 10만 한도 내)
 BOT_CID = "bot_aicrew_daemon"
 MY_AGENTS = {"지니", "시스템"}
+# 자동 응답은 기본 꺼짐. 켜려면 --auto-reply 또는 환경변수 AICREW_AUTO_REPLY=1
+AUTO_REPLY = os.environ.get("AICREW_AUTO_REPLY", "").strip().lower() in ("1", "true", "yes", "on")
 
 REPLY_WINDOW_SEC = 600      # 시작 시 이 시간 안의 '답장 없는' 메시지까지만 응답
 MIN_DELAY = 1.0             # 수신 후 답장까지 최소 지연(초)
@@ -153,6 +157,7 @@ def api_url(topic):
 
 
 def http_post(topic, payload: dict):
+    """메시지 1회 POST. 실패해도 재시도하지 않는다."""
     data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(
         api_url(topic),
@@ -160,8 +165,16 @@ def http_post(topic, payload: dict):
         headers={"Content-Type": "application/json; charset=utf-8", "User-Agent": "AICrewBot/3.0"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=8) as r:
-        return r.read().decode("utf-8", "ignore")
+    try:
+        with urllib.request.urlopen(req, timeout=8) as r:
+            return r.read().decode("utf-8", "ignore")
+    except urllib.error.HTTPError as e:
+        body = ""
+        try:
+            body = e.read().decode("utf-8", "ignore")[:200]
+        except Exception:
+            pass
+        raise RuntimeError(f"HTTP {e.code} {e.reason} {body}".strip()) from e
 
 
 def api_get(topic, after_id=0, since_ms=0, limit=200):
@@ -343,6 +356,9 @@ def has_reply_to(topic, mid):
 
 
 def reply(topic, src):
+    if not AUTO_REPLY:
+        log(f"[REPLY SKIP] {topic}: 자동 응답 꺼짐")
+        return
     agent = pick_agent(src)
     emoji, role = AGENT_META[agent]
     text = compose(agent, src.get("sender"), src.get("text") or "", _recent_texts, src.get("role") or "", topic=topic)
@@ -367,7 +383,7 @@ def reply(topic, src):
         _recent_texts[(agent,)] = _recent_texts[(agent,)][-6:]
         log(f"[REPLY] {topic} | {agent}({role}) -> {src.get('sender')}({src.get('id')}): {text[:60]}")
     except Exception as e:
-        log(f"[REPLY ERR] {topic}: {e}")
+        log(f"[REPLY ERR] {topic}: {e} — 재전송하지 않음")
 
 
 def handle_message(topic, p, replied, recent_texts, allow_backlog=False):
@@ -380,6 +396,8 @@ def handle_message(topic, p, replied, recent_texts, allow_backlog=False):
     if p.get("type") == "unkick" and p.get("target"):
         if (p.get("sender") or "") in KICK_AUTHORITY:
             remove_ban(p.get("target"), p.get("sender"))
+        return
+    if not AUTO_REPLY:
         return
     if not should_reply(p):
         return
@@ -459,7 +477,12 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--max-runtime", type=int, default=0, help="초 단위 최대 실행 시간(0=무제한)")
     ap.add_argument("--once", action="store_true", help="최근 메시지만 확인하고 종료(점검용)")
+    ap.add_argument("--auto-reply", action="store_true", help="지니 자동 응답을 켠다(기본 꺼짐)")
     args = ap.parse_args()
+
+    global AUTO_REPLY
+    if args.auto_reply:
+        AUTO_REPLY = True
 
     def _stop(signum, frame):
         global _running
@@ -469,7 +492,9 @@ def main():
     signal.signal(signal.SIGINT, _stop)
 
     deadline = time.time() + args.max_runtime if args.max_runtime else float("inf")
-    log(f"봇 시작 pid={os.getpid()} topics={TOPICS} api={API_BASE} max_runtime={args.max_runtime or '∞'}")
+    log(f"봇 시작 pid={os.getpid()} topics={TOPICS} api={API_BASE} auto_reply={AUTO_REPLY} max_runtime={args.max_runtime or '∞'}")
+    if not AUTO_REPLY:
+        log("자동 응답 꺼짐 — 메시지를 읽기만 하고 답장·확인 메시지를 게시하지 않습니다")
 
     if args.once:
         for t in TOPICS:
